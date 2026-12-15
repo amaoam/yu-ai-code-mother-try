@@ -1,0 +1,21 @@
+# 参考仓库（原个人复现版，不纳入本仓库）
+yu-ai-code-mother-try/
+
+# 本地备份
+.backup/
+
+# 依赖与构建产物
+node_modules/
+target/
+dist/
+build/
+
+# 日志与临时文件
+*.log
+.tmp_*
+tmp/
+
+# 本地密钥配置
+application-local.yml
+application-prod.yml
+*.local

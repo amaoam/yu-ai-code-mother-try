@@ -1,0 +1,117 @@
+spring:
+  application:
+    name: yu-ai-code-mother-backend
+  # session 配置
+  session:
+    store-type: redis
+    # session 30 天过期
+    timeout: 2592000
+  # mysql
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://localhost:3306/yu_ai_code_mother
+    username: root
+    # 真实密码见 application-local.yml
+    password: ${MYSQL_PASSWORD:}
+  # redis
+  data:
+    redis:
+      host: localhost
+      port: 6379
+      database: 0
+      password:
+      ttl: 3600 # 缓存过期时间（秒）
+  # 默认激活本地配置，真实密钥在 application-local.yml（已被 .gitignore 忽略）
+  profiles:
+    active: local
+server:
+  port: 8123
+  servlet:  
+    context-path: /api
+    # cookie 30 天过期
+    session:
+      cookie:
+        max-age: 2592000
+# springdoc-openapi
+springdoc:
+  group-configs:
+    - group: 'default'
+      paths-to-match: '/**'
+      packages-to-scan: com.zmt.codemother.controller
+# knife4j
+knife4j:
+  enable: true
+  setting:
+    language: zh_cn
+# AI
+langchain4j:
+  open-ai:
+    chat-model:
+      base-url: https://api.deepseek.com
+      api-key: ${DEEPSEEK_API_KEY:}
+      # DeepSeek 官方模型 id：deepseek-flash（DeepSeek-V4.1-Flash），旧名 deepseek-chat 只是别名
+      model-name: deepseek-flash
+#      strict-json-schema: true
+#      response-format: json_object
+      # 思考模式默认最多消耗 64K token，8192 会在长代码生成时被思考预算侵蚀，导致正文被截断
+      max-tokens: ${DEEPSEEK_MAX_TOKENS:65536}
+      log-requests: true
+      log-responses: true
+      max-retries: 3
+    streaming-chat-model:
+      base-url: https://api.deepseek.com
+      api-key: ${DEEPSEEK_API_KEY:}
+      model-name: deepseek-flash
+      max-tokens: ${DEEPSEEK_MAX_TOKENS:65536}
+      # 思考强度 low / medium / high / max（DeepSeek 官方取值），默认 medium：缩短思考空窗，可用环境变量覆盖
+      reasoning-effort: ${DEEPSEEK_REASONING_EFFORT:medium}
+      log-requests: true
+      log-responses: true
+# Agent 运行参数
+agent:
+  # 单次生成最多允许的模型轮次（含工具往返）
+  max-turns: 60
+  # 运行台账（B1-b）
+  run:
+    # 每次运行保留的事件条数，供断线按 seq 回放
+    replay-limit: 2000
+    # 已结束运行在内存中保留的分钟数，超时后被机会式淘汰
+    retain-minutes: 10
+  # 上下文预算（B2）
+  context:
+    # 输入上下文预算（DeepSeek 1M 上下文）
+    input-budget: 1048576
+    # 输出预算
+    output-budget: 393216
+    # 估算使用率超过该比例触发自动压缩
+    auto-compact-ratio: 0.8
+    # 自动压缩时保留最近多少轮原文
+    keep-recent-turns: 8
+    # 微观压缩保留最近多少轮原文
+    micro-compact-keep-turns: 3
+    # 小于该字符数的工具结果不折叠
+    micro-compact-min-chars: 200
+# 添加 COS 对象存储配置（需要从腾讯云获取）
+cos:
+  client:
+    host: https://zmt-1350002936.cos.ap-guangzhou.myqcloud.com
+    secretId: ${COS_SECRET_ID:}
+    secretKey: ${COS_SECRET_KEY:}
+    region: ap-guangzhou
+    bucket: zmt-1350002936
+# Pexels 图片搜索配置
+pexels:
+  api-key: ${PEXELS_API_KEY:}
+# 阿里云 DashScope 配置
+dashscope:
+  api-key: ${DASHSCOPE_API_KEY:}
+  image-model: wan2.2-t2i-flash
+# 监控
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      show-details: always
