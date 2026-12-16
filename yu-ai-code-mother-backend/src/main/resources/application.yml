@@ -91,6 +91,9 @@ agent:
     micro-compact-keep-turns: 3
     # 小于该字符数的工具结果不折叠
     micro-compact-min-chars: 200
+  # 记忆段 token 上限（B5，项目记忆与用户偏好各自独立裁剪）
+  memory:
+    max-tokens: 800
 # 添加 COS 对象存储配置（需要从腾讯云获取）
 cos:
   client:

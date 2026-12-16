@@ -64,6 +64,11 @@ public class WorkspaceRoot {
      */
     private static final String PROJECT_SKILLS_DIR = "skills";
 
+    /**
+     * 用户级记忆目录名（相对 metaBase）
+     */
+    private static final String USERS_DIR = "users";
+
     public WorkspaceRoot() {
         this(Paths.get(AppConstant.CODE_OUTPUT_ROOT_DIR), Paths.get(AppConstant.CODE_OUTPUT_ROOT_DIR).getParent());
     }
@@ -100,6 +105,20 @@ public class WorkspaceRoot {
      */
     public Path memoryFile(long appId) {
         return metaDir(appId).resolve("MEMORY.md");
+    }
+
+    /**
+     * 用户偏好目录：<metaBase>/users/<userId>（跨项目，按用户隔离）
+     */
+    public Path userMetaDir(long userId) {
+        return metaBase.resolve(USERS_DIR).resolve(String.valueOf(userId));
+    }
+
+    /**
+     * 用户偏好记忆文件
+     */
+    public Path userMemoryFile(long userId) {
+        return userMetaDir(userId).resolve("MEMORY.md");
     }
 
     /**
@@ -147,5 +166,9 @@ public class WorkspaceRoot {
 
     public Path ensureMetaDir(long appId) throws IOException {
         return Files.createDirectories(metaDir(appId));
+    }
+
+    public Path ensureUserMetaDir(long userId) throws IOException {
+        return Files.createDirectories(userMetaDir(userId));
     }
 }

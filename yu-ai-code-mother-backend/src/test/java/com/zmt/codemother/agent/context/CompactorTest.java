@@ -1,6 +1,11 @@
 package com.zmt.codemother.agent.context;
 
 import com.zmt.codemother.agent.PromptLoader;
+import com.zmt.codemother.agent.memory.MemoryEntry;
+import com.zmt.codemother.agent.memory.MemoryRenderer;
+import com.zmt.codemother.agent.memory.MemoryService;
+import com.zmt.codemother.agent.memory.MemoryStatus;
+import com.zmt.codemother.agent.memory.MemoryStore;
 import com.zmt.codemother.model.entity.CompactionRecord;
 import com.zmt.codemother.workspace.WorkspaceRoot;
 import org.junit.jupiter.api.Test;
@@ -42,7 +47,10 @@ class CompactorTest {
         };
         CompactionSummarizer summarizer = (sys, text) ->
                 "## 用户目标\n做一个待办应用\n## 硬性约束\n不要动 user 表\n## 未完成的待办\n删除功能";
-        return new Compactor(store, new TokenEstimator(), budget, recorder, summarizer, new PromptLoader());
+        WorkspaceRoot root = root();
+        TokenEstimator tokenEstimator = new TokenEstimator();
+        MemoryService memoryService = new MemoryService(new MemoryStore(root), new MemoryRenderer(tokenEstimator), 800);
+        return new Compactor(store, tokenEstimator, budget, recorder, summarizer, new PromptLoader(), memoryService);
     }
 
     @Test
@@ -116,5 +124,23 @@ class CompactorTest {
         List<AgentMessage> active = store.activeMessages(4L);
         assertEquals(Role.SUMMARY, active.get(0).role());
         assertTrue(active.size() >= 2);
+    }
+
+    @Test
+    void autoCompactExtractsPendingMemoryCandidates() {
+        WorkspaceRoot root = root();
+        TranscriptStore store = new TranscriptStore(root);
+        store.append(5L, "run_1", Role.USER, List.of(new TextBlock("做一个待办应用，不要动 user 表")));
+        store.append(5L, "run_1", Role.ASSISTANT, List.of(new TextBlock("好的")));
+        store.append(5L, "run_1", Role.USER, List.of(new TextBlock("加筛选功能")));
+        Compactor compactor = compactor(store, 1);
+        assertNotNull(compactor.autoCompact(5L, "run_1", store.activeMessages(5L), "sys", 0.9, 900000));
+        List<MemoryEntry> entries = new MemoryService(new MemoryStore(root), new MemoryRenderer(new TokenEstimator()), 800)
+                .listProject(5L);
+        assertEquals(1, entries.size());
+        MemoryEntry candidate = entries.get(0);
+        assertEquals(MemoryStatus.PENDING, candidate.getStatus());
+        assertEquals("compaction:run_1", candidate.getSourceRef());
+        assertEquals("不要动 user 表", candidate.getContent());
     }
 }

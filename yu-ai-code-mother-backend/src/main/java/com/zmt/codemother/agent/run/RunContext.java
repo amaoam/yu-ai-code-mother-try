@@ -118,6 +118,11 @@ public class RunContext implements RunRuntime {
     }
 
     @Override
+    public long userId() {
+        return userId;
+    }
+
+    @Override
     public CancelToken cancelToken() {
         return cancelToken;
     }

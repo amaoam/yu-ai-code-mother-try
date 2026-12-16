@@ -1,6 +1,7 @@
 package com.zmt.codemother.agent.context;
 
 import com.zmt.codemother.agent.PromptLoader;
+import com.zmt.codemother.agent.memory.MemoryService;
 import com.zmt.codemother.exception.BusinessException;
 import com.zmt.codemother.exception.ErrorCode;
 import com.zmt.codemother.model.entity.CompactionRecord;
@@ -35,15 +36,18 @@ public class Compactor {
     private final CompactionRecorder compactionRecorder;
     private final CompactionSummarizer summarizer;
     private final PromptLoader promptLoader;
+    private final MemoryService memoryService;
 
     public Compactor(TranscriptStore transcriptStore, TokenEstimator tokenEstimator, ContextBudget budget,
-                     CompactionRecorder compactionRecorder, CompactionSummarizer summarizer, PromptLoader promptLoader) {
+                     CompactionRecorder compactionRecorder, CompactionSummarizer summarizer, PromptLoader promptLoader,
+                     MemoryService memoryService) {
         this.transcriptStore = transcriptStore;
         this.tokenEstimator = tokenEstimator;
         this.budget = budget;
         this.compactionRecorder = compactionRecorder;
         this.summarizer = summarizer;
         this.promptLoader = promptLoader;
+        this.memoryService = memoryService;
     }
 
     /**
@@ -152,6 +156,15 @@ public class Compactor {
         compactionRecorder.record(record);
         log.info("上下文自动压缩完成 appId={} runId={} 覆盖 seq[{}, {}] 摘要 seq={} tokens {} -> {}",
                 appId, runId, fromSeq, toSeq, summaryMessage.seq(), tokensBefore, tokensAfter);
+        // B5：从摘要抽取记忆候选（PENDING，确认后才生效）；抽取失败不影响本次压缩
+        try {
+            int added = memoryService.extractCandidates(appId, runId, trimmed);
+            if (added > 0) {
+                log.info("上下文压缩后抽取记忆候选 appId={} runId={} 新增 {} 条", appId, runId, added);
+            }
+        } catch (Exception e) {
+            log.warn("上下文压缩后抽取记忆候选失败 appId={} runId={}：{}", appId, runId, e.getMessage());
+        }
         return new CompactionOutcome(summaryMessage, trimmed, fromSeq, toSeq, tokensBefore, tokensAfter);
     }
 

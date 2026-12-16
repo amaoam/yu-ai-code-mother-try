@@ -21,4 +21,11 @@ public interface RunRuntime {
      */
     default void planSubmitted(String planId, String plan) {
     }
+
+    /**
+     * 当前应用归属用户（B5 用户偏好记忆按它隔离）；未知时返回 0 表示不注入用户偏好
+     */
+    default long userId() {
+        return 0L;
+    }
 }
