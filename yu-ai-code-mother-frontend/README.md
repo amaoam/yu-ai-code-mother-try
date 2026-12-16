@@ -1,4 +1,4 @@
-# 鱼皮 AI 代码生成器 - 前端
+# ZMT AI 代码生成器 - 前端
 
 这是一个基于 Vue 3 + TypeScript + Ant Design Vue 的 AI 代码生成器前端项目。用户可以通过与 AI 对话来创建网站应用、查看生成的网站应用效果、部署应用、管理个人应用等。
 
@@ -12,6 +12,9 @@
 - 🗑️ **应用删除**：删除自己的应用
 - 👀 **应用查看**：查看应用详情和生成效果
 - 🚀 **应用部署**：部署应用到云端
+- 🧠 **工作模式**：Vue 项目支持 REACT（直接执行）与 PLAN（先规划，批准后执行）两种模式，并可在计划卡片上批准或拒绝
+- ⏹️ **流式控制**：支持停止生成、断线按 runId + lastEventId 自动续流
+- 🗂️ **记忆管理**：在对话页打开「记忆管理」，查看/新增/更正/删除项目记忆与用户偏好，确认或拒绝压缩摘要抽取的记忆候选，并查看变更历史
 - 📋 **应用列表**：分页查询自己的应用列表（支持根据名称查询）
 - ⭐ **精选应用**：分页查询精选的应用列表
 
@@ -70,11 +73,15 @@
 src/
 ├── api/                    # API 接口定义
 │   ├── appController.ts    # 应用相关接口
+│   ├── memoryController.ts # 记忆管理接口
 │   ├── userController.ts   # 用户相关接口
 │   └── typings.d.ts        # 类型定义
 ├── components/             # 公共组件
 │   ├── GlobalHeader.vue    # 全局头部
 │   └── GlobalFooter.vue    # 全局底部
+│   ├── PlanCard.vue        # PLAN 模式计划卡片
+│   ├── MemoryModal.vue     # 记忆管理弹窗
+│   └── MarkdownRenderer.vue# Markdown 渲染（流式节流）
 ├── layouts/                # 布局组件
 │   └── BasicLayout.vue     # 基础布局
 ├── pages/                  # 页面组件

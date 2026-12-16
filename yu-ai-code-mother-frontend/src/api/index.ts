@@ -7,10 +7,12 @@ import * as chatHistoryController from './chatHistoryController'
 import * as appController from './appController'
 import * as staticResourceController from './staticResourceController'
 import * as healthController from './healthController'
+import * as memoryController from './memoryController'
 export default {
   userController,
   chatHistoryController,
   appController,
   staticResourceController,
   healthController,
+  memoryController,
 }

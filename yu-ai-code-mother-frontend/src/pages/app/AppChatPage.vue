@@ -9,6 +9,12 @@
         </a-tag>
       </div>
       <div class="header-right">
+        <a-button v-if="isOwner" type="default" @click="memoryModalVisible = true">
+          <template #icon>
+            <DatabaseOutlined />
+          </template>
+          记忆管理
+        </a-button>
         <a-button type="default" @click="showAppDetail">
           <template #icon>
             <InfoCircleOutlined />
@@ -231,6 +237,12 @@
         :deploy-url="deployUrl"
         @open-site="openDeployedSite"
     />
+
+    <!-- 记忆管理弹窗 -->
+    <MemoryModal
+        v-model:open="memoryModalVisible"
+        :app-id="Number(appId) || 0"
+    />
   </div>
 </template>
 
@@ -243,6 +255,8 @@ import {
   getAppVoById,
   deployApp as deployAppApi,
   deleteApp as deleteAppApi,
+  cancelRun as cancelRunApi,
+  rejectPlan as rejectPlanApi,
 } from '@/api/appController'
 import { listAppChatHistory } from '@/api/chatHistoryController'
 import { CodeGenTypeEnum, formatCodeGenType } from '@/utils/codeGenTypes'
@@ -250,6 +264,7 @@ import request from '@/request'
 
 import MarkdownRenderer from '@/components/MarkdownRenderer.vue'
 import PlanCard from '@/components/PlanCard.vue'
+import MemoryModal from '@/components/MemoryModal.vue'
 import AppDetailModal from '@/components/AppDetailModal.vue'
 import DeploySuccessModal from '@/components/DeploySuccessModal.vue'
 import aiAvatar from '@/assets/aiAvatar.png'
@@ -263,6 +278,7 @@ import {
   InfoCircleOutlined,
   DownloadOutlined,
   EditOutlined,
+  DatabaseOutlined,
 } from '@ant-design/icons-vue'
 
 const route = useRoute()
@@ -337,6 +353,9 @@ const isVueProject = computed(() => {
 
 // 应用详情相关
 const appDetailVisible = ref(false)
+
+// 记忆管理相关
+const memoryModalVisible = ref(false)
 
 // 显示应用详情
 const showAppDetail = () => {
@@ -721,7 +740,11 @@ const rejectPlan = async (messageIndex: number) => {
   const plan = messages.value[messageIndex]?.plan
   if (!plan || plan.status !== 'PENDING' || isGenerating.value) return
   try {
-    await request.post('/app/plan/reject', null, { params: { runId: plan.planId } })
+    const res = await rejectPlanApi({ runId: plan.planId })
+    if (res.data.code !== 0) {
+      message.error(res.data.message || '拒绝计划失败，请重试')
+      return
+    }
     plan.status = 'REJECTED'
     message.info('已拒绝该计划')
   } catch (error) {
@@ -738,7 +761,10 @@ const stopGenerating = async () => {
     return
   }
   try {
-    await request.post('/app/run/cancel', null, { params: { runId: currentRunId } })
+    const res = await cancelRunApi({ runId: currentRunId })
+    if (res.data.code !== 0) {
+      console.warn('取消生成返回失败：', res.data.message)
+    }
   } catch (error) {
     console.error('取消生成失败：', error)
   }

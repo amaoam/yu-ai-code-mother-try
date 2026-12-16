@@ -136,6 +136,9 @@ declare namespace API {
   type chatToGenCodeParams = {
     appId: number
     message: string
+    runId?: string
+    lastEventId?: number
+    mode?: string
   }
 
   type DeleteRequest = {
@@ -207,6 +210,87 @@ declare namespace API {
   }
 
   type ServerSentEventString = true
+
+  type cancelRunParams = {
+    runId: string
+  }
+
+  type rejectPlanParams = {
+    runId: string
+  }
+
+  type MemoryEntry = {
+    id?: string
+    scope?: string
+    section?: string
+    topic?: string
+    content?: string
+    importance?: number
+    source?: string
+    sourceRef?: string
+    status?: string
+    supersedes?: string
+    supersededBy?: string
+    createdAt?: string
+    updatedAt?: string
+  }
+
+  type MemoryHistoryRecord = {
+    action?: string
+    entryId?: string
+    scope?: string
+    section?: string
+    topic?: string
+    content?: string
+    importance?: number
+    source?: string
+    sourceRef?: string
+    status?: string
+    note?: string
+    timestamp?: string
+  }
+
+  type MemoryWriteRequest = {
+    appId?: number
+    section?: string
+    topic?: string
+    content?: string
+    importance?: number
+  }
+
+  type MemoryUpdateRequest = {
+    appId?: number
+    id?: string
+    content?: string
+    importance?: number
+  }
+
+  type MemoryEntryRequest = {
+    appId?: number
+    id?: string
+  }
+
+  type BaseResponseMemoryEntry = {
+    code?: number
+    data?: MemoryEntry
+    message?: string
+  }
+
+  type BaseResponseListMemoryEntry = {
+    code?: number
+    data?: MemoryEntry[]
+    message?: string
+  }
+
+  type BaseResponseListMemoryHistoryRecord = {
+    code?: number
+    data?: MemoryHistoryRecord[]
+    message?: string
+  }
+
+  type memoryProjectParams = {
+    appId: number
+  }
 
   type serveStaticResourceParams = {
     deployKey: string

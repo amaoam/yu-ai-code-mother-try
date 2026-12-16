@@ -26,6 +26,11 @@ public class PromptVersionRegistry {
      * 一次系统提示词装配用到的段，顺序即拼接顺序（稳定区在前，任务段在后）
      */
     public static List<String> segmentIds(RunMode mode, CodeGenTypeEnum codeGenType) {
+        // HTML / MULTI_FILE 走纯文本代码块链路，不向模型下发任何工具：只给任务段，
+        // 不能注入 core / environment / skills-catalog / mode-react 等工具指引，否则模型会输出伪工具调用标记。
+        if (codeGenType != CodeGenTypeEnum.VUE_PROJECT) {
+            return List.of(taskId(codeGenType));
+        }
         return List.of("core", "environment", "memory", "skills-catalog",
                 modeId(mode), taskId(codeGenType));
     }

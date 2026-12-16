@@ -180,3 +180,25 @@ export async function updateApp(body: API.AppUpdateRequest, options?: { [key: st
     ...(options || {}),
   })
 }
+
+/** 取消一次运行 POST /app/run/cancel */
+export async function cancelRun(params: API.cancelRunParams, options?: { [key: string]: any }) {
+  return request<API.BaseResponseBoolean>('/app/run/cancel', {
+    method: 'POST',
+    params: {
+      ...params,
+    },
+    ...(options || {}),
+  })
+}
+
+/** 拒绝一次计划 POST /app/plan/reject */
+export async function rejectPlan(params: API.rejectPlanParams, options?: { [key: string]: any }) {
+  return request<API.BaseResponseBoolean>('/app/plan/reject', {
+    method: 'POST',
+    params: {
+      ...params,
+    },
+    ...(options || {}),
+  })
+}

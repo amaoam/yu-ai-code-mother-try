@@ -3,7 +3,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { onBeforeUnmount, ref, watch } from 'vue'
 import MarkdownIt from 'markdown-it'
 import hljs from 'highlight.js'
 
@@ -38,9 +38,33 @@ const md: MarkdownIt = new MarkdownIt({
   },
 })
 
-// 计算渲染后的 Markdown
-const renderedMarkdown = computed(() => {
-  return md.render(props.content)
+// 流式输出时每个增量都会触发 props.content 更新，直接整段重新解析会长时间占用主线程。
+// 这里把渲染合并到固定间隔内，保证最终内容仍会在一个间隔内追上。
+const RENDER_INTERVAL_MS = 120
+const renderedMarkdown = ref(md.render(props.content))
+let renderTimer: ReturnType<typeof setTimeout> | null = null
+let lastRenderAt = Date.now()
+
+watch(
+  () => props.content,
+  () => {
+    if (renderTimer) {
+      return
+    }
+    const delay = Math.max(0, RENDER_INTERVAL_MS - (Date.now() - lastRenderAt))
+    renderTimer = setTimeout(() => {
+      renderTimer = null
+      lastRenderAt = Date.now()
+      renderedMarkdown.value = md.render(props.content)
+    }, delay)
+  },
+)
+
+onBeforeUnmount(() => {
+  if (renderTimer) {
+    clearTimeout(renderTimer)
+    renderTimer = null
+  }
 })
 </script>
 

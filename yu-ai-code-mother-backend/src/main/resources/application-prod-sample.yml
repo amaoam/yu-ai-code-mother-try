@@ -1,6 +1,5 @@
 # 线上配置文件模板
 # @author zmt
-# @from <a href="https://codefather.cn">编程导航</a>
 spring:
   # mysql
   datasource:

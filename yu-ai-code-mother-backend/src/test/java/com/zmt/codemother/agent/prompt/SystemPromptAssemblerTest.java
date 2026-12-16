@@ -16,6 +16,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -97,7 +98,21 @@ class SystemPromptAssemblerTest {
     void nullModeDefaultsToReact() {
         PromptAssembly assembly = assembler.assemble(null, CodeGenTypeEnum.HTML, 1L, 10L);
         assertEquals(RunMode.REACT, assembly.mode());
-        assertTrue(assembly.segmentRefs().stream().anyMatch(ref -> ref.startsWith("mode-react@")));
+    }
+
+    @Test
+    void textOnlyTypesUseTaskPromptOnlyWithoutToolInstructions() {
+        for (CodeGenTypeEnum type : List.of(CodeGenTypeEnum.HTML, CodeGenTypeEnum.MULTI_FILE)) {
+            PromptAssembly assembly = assembler.assemble(RunMode.REACT, type, 1L, 10L);
+            assertEquals(1, assembly.segmentRefs().size());
+            assertTrue(assembly.segmentRefs().get(0).startsWith(PromptVersionRegistry.taskId(type) + "@"));
+            String prompt = assembly.systemPrompt();
+            assertFalse(prompt.contains("skill 工具"));
+            assertFalse(prompt.contains("writeFile"));
+            assertFalse(prompt.contains("readDir"));
+            assertFalse(prompt.contains("memory 工具"));
+            assertFalse(prompt.contains("可用技能"));
+        }
     }
 
     @Test
