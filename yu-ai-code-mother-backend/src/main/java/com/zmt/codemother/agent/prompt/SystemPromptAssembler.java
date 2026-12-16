@@ -1,6 +1,7 @@
 package com.zmt.codemother.agent.prompt;
 
 import com.zmt.codemother.agent.RunMode;
+import com.zmt.codemother.agent.skill.SkillRegistry;
 import com.zmt.codemother.model.enums.CodeGenTypeEnum;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -21,15 +22,23 @@ public class SystemPromptAssembler {
 
     private final PromptTemplateRepository repository;
     private final PromptVersionRegistry versionRegistry;
+    private final SkillRegistry skillRegistry;
 
-    public SystemPromptAssembler(PromptTemplateRepository repository, PromptVersionRegistry versionRegistry) {
+    public SystemPromptAssembler(PromptTemplateRepository repository, PromptVersionRegistry versionRegistry,
+                                 SkillRegistry skillRegistry) {
         this.repository = repository;
         this.versionRegistry = versionRegistry;
+        this.skillRegistry = skillRegistry;
     }
 
-    public PromptAssembly assemble(RunMode mode, CodeGenTypeEnum codeGenType) {
+    /**
+     * @param appId 用于渲染该应用可见的技能目录（项目级技能按 appId 隔离）
+     */
+    public PromptAssembly assemble(RunMode mode, CodeGenTypeEnum codeGenType, long appId) {
         RunMode effectiveMode = mode == null ? RunMode.REACT : mode;
-        Map<String, String> variables = Map.of("codeGenType", codeGenType.getValue());
+        Map<String, String> variables = Map.of(
+                "codeGenType", codeGenType.getValue(),
+                "skillsCatalog", skillRegistry.renderCatalog(appId));
         StringBuilder sb = new StringBuilder();
         List<String> segmentRefs = new ArrayList<>();
         for (String id : PromptVersionRegistry.segmentIds(effectiveMode, codeGenType)) {

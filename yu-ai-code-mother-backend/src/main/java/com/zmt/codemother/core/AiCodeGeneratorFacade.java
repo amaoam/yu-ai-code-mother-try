@@ -102,7 +102,7 @@ public class AiCodeGeneratorFacade {
         if (checkInput) {
             promptSafetyChecker.check(userMessage);
         }
-        PromptAssembly assembly = systemPromptAssembler.assemble(effectiveMode, codeGenTypeEnum);
+        PromptAssembly assembly = systemPromptAssembler.assemble(effectiveMode, codeGenTypeEnum, appId);
         log.info("提示词装配完成 appId={} mode={} type={} promptVersion={} segments={}", appId, effectiveMode,
                 codeGenTypeEnum.getValue(), assembly.versionHash(), assembly.segmentRefs());
         AgentTask task = AgentTask.builder()

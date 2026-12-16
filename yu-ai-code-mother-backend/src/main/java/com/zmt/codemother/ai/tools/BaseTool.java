@@ -9,6 +9,11 @@ import cn.hutool.json.JSONObject;
 public abstract class BaseTool {
 
     /**
+     * 工具失败结果前缀：AgentLoop 据此把 tool_invocation 记为 FAILED
+     */
+    public static final String TOOL_FAILURE_PREFIX = "工具执行失败: ";
+
+    /**
      * 获取工具的英文名称（对应方法名）
      *
      * @return 工具英文名称

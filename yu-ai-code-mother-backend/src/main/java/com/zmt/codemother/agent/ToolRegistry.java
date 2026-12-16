@@ -36,9 +36,9 @@ public class ToolRegistry {
     public static final String TOOL_EXIT_PLAN_MODE = "exitPlanMode";
 
     /**
-     * 只读工具：PLAN 模式只允许这两个
+     * 只读工具：PLAN 模式只允许这些（skill 只加载文档，不写文件）
      */
-    public static final Set<String> READ_ONLY_TOOL_NAMES = Set.of("readFile", "readDir");
+    public static final Set<String> READ_ONLY_TOOL_NAMES = Set.of("readFile", "readDir", "skill");
 
     @Resource
     private ToolManager toolManager;
@@ -96,5 +96,12 @@ public class ToolRegistry {
      */
     public ToolExecutor executor(String toolName) {
         return executors.get(toolName);
+    }
+
+    /**
+     * 已注册工具名集合（技能 allowedTools 校验用）
+     */
+    public Set<String> registeredToolNames() {
+        return Set.copyOf(executors.keySet());
     }
 }

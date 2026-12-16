@@ -45,9 +45,24 @@ public class WorkspaceRoot {
     private final Path projectBase;
 
     /**
+     * 内部根（内部文件的父目录，metaBase 是它下面的 .meta）
+     */
+    private final Path internalBase;
+
+    /**
      * 内部根
      */
     private final Path metaBase;
+
+    /**
+     * 平台级技能目录名（相对内部根）
+     */
+    private static final String PLATFORM_SKILLS_DIR = ".skills";
+
+    /**
+     * 项目级技能目录名（相对 metaDir）
+     */
+    private static final String PROJECT_SKILLS_DIR = "skills";
 
     public WorkspaceRoot() {
         this(Paths.get(AppConstant.CODE_OUTPUT_ROOT_DIR), Paths.get(AppConstant.CODE_OUTPUT_ROOT_DIR).getParent());
@@ -55,7 +70,8 @@ public class WorkspaceRoot {
 
     public WorkspaceRoot(Path projectBase, Path internalBase) {
         this.projectBase = projectBase.toAbsolutePath().normalize();
-        this.metaBase = internalBase.toAbsolutePath().normalize().resolve(META_DIR);
+        this.internalBase = internalBase.toAbsolutePath().normalize();
+        this.metaBase = this.internalBase.resolve(META_DIR);
     }
 
     /**
@@ -84,6 +100,20 @@ public class WorkspaceRoot {
      */
     public Path memoryFile(long appId) {
         return metaDir(appId).resolve("MEMORY.md");
+    }
+
+    /**
+     * 平台级技能目录：<internalBase>/.skills（所有应用可见，低于项目级、高于内置）
+     */
+    public Path platformSkillsDir() {
+        return internalBase.resolve(PLATFORM_SKILLS_DIR);
+    }
+
+    /**
+     * 项目级技能目录：<metaBase>/<appId>/skills（只对所属 appId 可见，且不在静态资源根内）
+     */
+    public Path projectSkillsDir(long appId) {
+        return metaDir(appId).resolve(PROJECT_SKILLS_DIR);
     }
 
     /**

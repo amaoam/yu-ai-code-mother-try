@@ -17,6 +17,7 @@ import com.zmt.codemother.agent.plan.PlanStore;
 import com.zmt.codemother.agent.run.CancelToken;
 import com.zmt.codemother.agent.run.RunRuntime;
 import com.zmt.codemother.agent.run.ToolInvocationRecorder;
+import com.zmt.codemother.ai.tools.BaseTool;
 import com.zmt.codemother.ai.tools.ExitPlanModeTool;
 import com.zmt.codemother.exception.BusinessException;
 import com.zmt.codemother.exception.ErrorCode;
@@ -75,7 +76,7 @@ public class AgentLoop {
     /**
      * 工具失败时返回给模型的结果前缀，用于判定落库状态
      */
-    private static final String TOOL_FAILURE_PREFIX = "工具执行失败: ";
+    private static final String TOOL_FAILURE_PREFIX = BaseTool.TOOL_FAILURE_PREFIX;
     private static final String TOOL_MISSING_PREFIX = "Error: there is no tool called ";
     private static final int PLAN_NUDGE_LIMIT = 2;
 
@@ -197,7 +198,7 @@ public class AgentLoop {
         }
         if (mode == RunMode.PLAN) {
             return "工具 " + toolName + " 在 PLAN 模式下不可用，已拒绝执行。"
-                    + "规划阶段只允许使用 readFile / readDir，完成后请调用 exitPlanMode 提交计划。";
+                    + "规划阶段只允许使用 readFile / readDir / skill，完成后请调用 exitPlanMode 提交计划。";
         }
         return "工具 " + toolName + " 在当前模式下不可用，已拒绝执行。";
     }

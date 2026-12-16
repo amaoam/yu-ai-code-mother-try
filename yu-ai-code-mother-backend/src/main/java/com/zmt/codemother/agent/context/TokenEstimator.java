@@ -22,6 +22,17 @@ public class TokenEstimator {
     private final AtomicReference<Double> factor = new AtomicReference<>(1.0);
 
     public long estimate(String text) {
+        return Math.round(rawEstimate(text) * factor.get());
+    }
+
+    /**
+     * 不受校准系数影响的确定性估算：用于必须保持稳定（如提示词目录预算）的场景
+     */
+    public long estimateBaseline(String text) {
+        return Math.round(rawEstimate(text));
+    }
+
+    private static double rawEstimate(String text) {
         if (text == null || text.isEmpty()) {
             return 0;
         }
@@ -35,8 +46,7 @@ public class TokenEstimator {
                 other++;
             }
         }
-        double raw = cjk * CJK_COST + other * OTHER_COST;
-        return Math.round(raw * factor.get());
+        return cjk * CJK_COST + other * OTHER_COST;
     }
 
     public long estimateMessages(List<AgentMessage> messages) {
