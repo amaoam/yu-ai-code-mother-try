@@ -24,7 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class SkillRegistryTest {
 
     private static final Set<String> KNOWN_TOOLS = Set.of(
-            "readFile", "readDir", "writeFile", "modifyFile", "deleteFile", "exit", "exitPlanMode", "skill");
+            "readFile", "glob", "grep", "writeFile", "modifyFile", "deleteFile", "exit", "exitPlanMode", "skill");
 
     @TempDir
     Path tmp;
@@ -86,8 +86,8 @@ class SkillRegistryTest {
         assertTrue(registry.catalog(1L).stream().allMatch(m -> m.source() == SkillSource.BUILTIN));
 
         String catalog = registry.renderCatalog(1L);
-        assertTrue(catalog.contains("- vue3-scaffold (v1.0.0): "));
-        assertTrue(catalog.contains("- component-quality (v1.0.0): "));
+        assertTrue(catalog.contains("- vue3-scaffold (v1.1.0): "));
+        assertTrue(catalog.contains("- component-quality (v1.1.0): "));
         assertTrue(catalog.contains("适用："));
         // 正文不在目录里
         assertFalse(catalog.contains("# Vue3 脚手架规范"));

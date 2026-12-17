@@ -1,6 +1,7 @@
 package com.zmt.codemother.ai.tools;
 
 import cn.hutool.json.JSONObject;
+import com.zmt.codemother.agent.retrieval.CodeIndex;
 import com.zmt.codemother.workspace.WorkspaceRoot;
 import dev.langchain4j.agent.tool.P;
 import dev.langchain4j.agent.tool.Tool;
@@ -27,6 +28,9 @@ public class FileModifyTool extends BaseTool {
      */
     @Resource
     private WorkspaceRoot workspaceRoot;
+
+    @Resource
+    private CodeIndex codeIndex;
 
     @Tool("修改文件内容，用新内容替换指定的旧内容")
     public String modifyFile(
@@ -55,6 +59,7 @@ public class FileModifyTool extends BaseTool {
             }
             Files.writeString(path, modifiedContent, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
             log.info("成功修改文件: {}", path.toAbsolutePath());
+            invalidateIndex(appId);
             return "文件修改成功: " + relativeFilePath;
         } catch (IllegalArgumentException e) {
             // 非法路径（绝对路径 / 越界）：直接拒绝，不读写项目外文件
@@ -71,6 +76,12 @@ public class FileModifyTool extends BaseTool {
     @Override
     public String getToolName() {
         return "modifyFile";
+    }
+
+    private void invalidateIndex(Long appId) {
+        if (codeIndex != null && appId != null) {
+            codeIndex.invalidate(appId);
+        }
     }
 
     @Override

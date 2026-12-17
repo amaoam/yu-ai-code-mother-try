@@ -1,12 +1,12 @@
 {
-  "core": { "path": "prompt/segments/core.txt", "version": "1.0.0" },
+   "core": { "path": "prompt/segments/core.txt", "version": "1.1.0" },
   "environment": { "path": "prompt/segments/environment.txt", "version": "1.0.0" },
   "memory": { "path": "prompt/segments/memory.txt", "version": "1.1.0" },
   "skills-catalog": { "path": "prompt/segments/skills-catalog.txt", "version": "1.1.0" },
   "mode-react": { "path": "prompt/segments/mode-react.txt", "version": "1.1.0" },
-  "mode-plan": { "path": "prompt/segments/mode-plan.txt", "version": "1.1.0" },
+   "mode-plan": { "path": "prompt/segments/mode-plan.txt", "version": "1.2.0" },
   "task-html": { "path": "prompt/codegen-html-system-prompt.txt", "version": "1.0.0" },
   "task-multi-file": { "path": "prompt/codegen-multi-file-system-prompt.txt", "version": "1.0.0" },
-  "task-vue-project": { "path": "prompt/codegen-vue-project-system-prompt.txt", "version": "1.1.0" },
+   "task-vue-project": { "path": "prompt/codegen-vue-project-system-prompt.txt", "version": "1.2.0" },
   "context-compaction": { "path": "prompt/context-compaction-system-prompt.txt", "version": "1.0.0" }
 }

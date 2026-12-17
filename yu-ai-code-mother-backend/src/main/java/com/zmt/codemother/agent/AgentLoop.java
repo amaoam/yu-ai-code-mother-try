@@ -14,6 +14,7 @@ import com.zmt.codemother.agent.context.ToolUseBlock;
 import com.zmt.codemother.agent.context.TranscriptStore;
 import com.zmt.codemother.agent.plan.PlanRecord;
 import com.zmt.codemother.agent.plan.PlanStore;
+import com.zmt.codemother.agent.retrieval.RelevantFileSet;
 import com.zmt.codemother.agent.run.CancelToken;
 import com.zmt.codemother.agent.run.RunRuntime;
 import com.zmt.codemother.agent.run.ToolInvocationRecorder;
@@ -98,6 +99,9 @@ public class AgentLoop {
     @Resource
     private PlanStore planStore;
 
+    @Resource
+    private RelevantFileSet relevantFileSet;
+
     /**
      * 异步执行一次完整的 Agent 运行
      */
@@ -131,6 +135,7 @@ public class AgentLoop {
         RunMode mode = task.effectiveMode();
         // 本轮用户输入先落 transcript，模型看到的上下文由 ContextManager 从 transcript 装配
         transcriptStore.append(appId, runId, Role.USER, List.of(new TextBlock(task.getUserMessage())));
+        appendRelevantFilesHint(task, appId, runId);
         // PLAN 模式按模式过滤工具规格：写类工具既不下发也不可执行
         List<ToolSpecification> specifications = task.isToolsEnabled()
                 ? toolRegistry.specifications(mode) : List.of();
@@ -190,6 +195,23 @@ public class AgentLoop {
     }
 
     /**
+     * 任务开始时注入相关文件候选清单（只有路径，不含正文），供模型自行决定读哪些文件。
+     */
+    private void appendRelevantFilesHint(AgentTask task, long appId, String runId) {
+        if (!task.isToolsEnabled() || relevantFileSet == null) {
+            return;
+        }
+        try {
+            String hint = relevantFileSet.renderHint(appId, task.getUserMessage());
+            if (hint != null && !hint.isBlank()) {
+                transcriptStore.append(appId, runId, Role.USER, List.of(new TextBlock(hint)));
+            }
+        } catch (Exception e) {
+            log.warn("生成相关文件候选提示失败 appId={}：{}", appId, e.getMessage());
+        }
+    }
+
+    /**
      * 该工具在当前模式下是否被禁止；允许时返回 null，禁止时返回给模型看的拒绝原因
      */
     private String modeDeniedReason(RunMode mode, String toolName) {
@@ -198,7 +220,7 @@ public class AgentLoop {
         }
         if (mode == RunMode.PLAN) {
             return "工具 " + toolName + " 在 PLAN 模式下不可用，已拒绝执行。"
-                    + "规划阶段只允许使用 readFile / readDir / skill，完成后请调用 exitPlanMode 提交计划。";
+                    + "规划阶段只允许使用 readFile / glob / grep / skill，完成后请调用 exitPlanMode 提交计划。";
         }
         return "工具 " + toolName + " 在当前模式下不可用，已拒绝执行。";
     }

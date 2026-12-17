@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -142,5 +143,34 @@ class CompactorTest {
         assertEquals(MemoryStatus.PENDING, candidate.getStatus());
         assertEquals("compaction:run_1", candidate.getSourceRef());
         assertEquals("不要动 user 表", candidate.getContent());
+    }
+
+    @Test
+    void grepResultIsAlsoFoldedByMicroCompact() {
+        TranscriptStore store = new TranscriptStore(root());
+        store.append(6L, "run_1", Role.USER, List.of(new TextBlock("帮我找一下登录逻辑")));
+        store.append(6L, "run_1", Role.ASSISTANT, List.of(new ToolUseBlock("call_g", "grep", "{\"pattern\":\"login\"}")));
+        String grepOutput = "[grep] pattern=login 共 12 条命中，本页显示第 1-5 条：\n" + "src/views/Login.vue:1: login\n".repeat(20);
+        store.append(6L, "run_1", Role.TOOL,
+                List.of(ToolResultBlock.fresh("call_g", "grep", grepOutput, false, "tool_invocation#2")));
+        store.append(6L, "run_1", Role.USER, List.of(new TextBlock("继续")));
+        store.append(6L, "run_1", Role.ASSISTANT, List.of(new TextBlock("好的")));
+        List<AgentMessage> active = store.activeMessages(6L);
+        List<AgentMessage> compacted = compactor(store, 1).microCompact(active);
+        ToolResultBlock folded = (ToolResultBlock) compacted.get(2).blocks().get(0);
+        assertNull(folded.content());
+        assertEquals("tool_invocation#2", folded.resultRef());
+        assertNotNull(folded.digest());
+        assertTrue(folded.digest().contains("chars"));
+        PromptBundle bundle = new ContextBuilder().build("sys", compacted, null);
+        String rendered = bundle.messages().stream()
+                .filter(m -> m instanceof dev.langchain4j.data.message.ToolExecutionResultMessage)
+                .map(m -> ((dev.langchain4j.data.message.ToolExecutionResultMessage) m).text())
+                .collect(java.util.stream.Collectors.joining("\n"));
+        assertTrue(rendered.contains("result_ref"), rendered);
+        assertTrue(rendered.contains("tool_invocation#2"), rendered);
+        assertTrue(rendered.contains("digest"), rendered);
+        assertFalse(rendered.contains("Login.vue:1: login"), "折叠后模型不应再看到检索结果全文");
+        assertNotNull(((ToolResultBlock) active.get(2).blocks().get(0)).content(), "原始 transcript 不被改写");
     }
 }

@@ -38,7 +38,7 @@ public class ToolRegistry {
     /**
      * 只读工具：PLAN 模式只允许这些（skill 只加载文档，不写文件）
      */
-    public static final Set<String> READ_ONLY_TOOL_NAMES = Set.of("readFile", "readDir", "skill");
+    public static final Set<String> READ_ONLY_TOOL_NAMES = Set.of("readFile", "glob", "grep", "skill");
 
     @Resource
     private ToolManager toolManager;

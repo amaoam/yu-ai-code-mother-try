@@ -34,7 +34,7 @@ class PromptTemplateRepositoryTest {
             assertEquals(64, template.hash().length(), id + " 需要 sha256 hash");
             assertFalse(template.content().isBlank(), id + " 内容不能为空");
         }
-        assertEquals("1.0.0", repository.require("core").version());
+        assertEquals("1.1.0", repository.require("core").version());
         assertTrue(repository.all().containsKey("task-vue-project"));
     }
 

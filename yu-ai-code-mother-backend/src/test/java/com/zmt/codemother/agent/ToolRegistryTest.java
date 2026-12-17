@@ -4,10 +4,11 @@ import com.zmt.codemother.ai.tools.BaseTool;
 import com.zmt.codemother.ai.tools.ExitPlanModeTool;
 import com.zmt.codemother.ai.tools.ExitTool;
 import com.zmt.codemother.ai.tools.FileDeleteTool;
-import com.zmt.codemother.ai.tools.FileDirReadTool;
 import com.zmt.codemother.ai.tools.FileModifyTool;
 import com.zmt.codemother.ai.tools.FileReadTool;
 import com.zmt.codemother.ai.tools.FileWriteTool;
+import com.zmt.codemother.ai.tools.GlobTool;
+import com.zmt.codemother.ai.tools.GrepTool;
 import com.zmt.codemother.ai.tools.SkillTool;
 import com.zmt.codemother.ai.tools.ToolManager;
 import dev.langchain4j.agent.tool.ToolSpecification;
@@ -33,7 +34,7 @@ class ToolRegistryTest {
     @BeforeEach
     void setUp() throws Exception {
         BaseTool[] tools = new BaseTool[]{
-                new FileReadTool(), new FileDirReadTool(), new FileWriteTool(),
+                new FileReadTool(), new GlobTool(), new GrepTool(), new FileWriteTool(),
                 new FileModifyTool(), new FileDeleteTool(), new ExitTool(), new ExitPlanModeTool(), new SkillTool()};
         ToolManager toolManager = new ToolManager();
         setField(toolManager, "tools", tools);
@@ -56,7 +57,7 @@ class ToolRegistryTest {
     @Test
     void planModeOnlyExposesReadOnlyToolsAndExitPlanMode() {
         Set<String> plan = names(registry.specifications(RunMode.PLAN));
-        assertEquals(Set.of("readFile", "readDir", "skill", "exitPlanMode"), plan);
+        assertEquals(Set.of("readFile", "glob", "grep", "skill", "exitPlanMode"), plan);
         assertFalse(plan.contains("writeFile"));
         assertFalse(plan.contains("modifyFile"));
         assertFalse(plan.contains("deleteFile"));
@@ -69,6 +70,8 @@ class ToolRegistryTest {
         assertTrue(react.contains("modifyFile"));
         assertTrue(react.contains("deleteFile"));
         assertTrue(react.contains("readFile"));
+        assertTrue(react.contains("glob"));
+        assertTrue(react.contains("grep"));
         assertTrue(react.contains("skill"));
         assertFalse(react.contains("exitPlanMode"));
         assertNotNull(registry.executor("writeFile"));
@@ -77,6 +80,8 @@ class ToolRegistryTest {
     @Test
     void isAllowedEnforcesModeMatrix() {
         assertTrue(ToolRegistry.isAllowed(RunMode.PLAN, "readFile"));
+        assertTrue(ToolRegistry.isAllowed(RunMode.PLAN, "glob"));
+        assertTrue(ToolRegistry.isAllowed(RunMode.PLAN, "grep"));
         assertTrue(ToolRegistry.isAllowed(RunMode.PLAN, "exitPlanMode"));
         assertTrue(ToolRegistry.isAllowed(RunMode.PLAN, "skill"));
         assertFalse(ToolRegistry.isAllowed(RunMode.REACT, "exitPlanMode"));

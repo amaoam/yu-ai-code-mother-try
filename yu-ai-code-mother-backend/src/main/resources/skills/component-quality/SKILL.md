@@ -2,8 +2,8 @@
 name: component-quality
 description: 组件设计、响应式样式与可运行质量规范：单一职责、统一布局、安全条款
 whenToUse: 编写或修改页面与组件、调整样式布局、展示用户输入或外部资源时
-version: 1.0.0
-allowedTools: readFile, readDir, writeFile, modifyFile, deleteFile
+ version: 1.1.0
+ allowedTools: readFile, glob, grep, writeFile, modifyFile, deleteFile
 ---
 
 # 组件质量规范

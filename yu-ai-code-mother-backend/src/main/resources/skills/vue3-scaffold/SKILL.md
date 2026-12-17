@@ -2,8 +2,8 @@
 name: vue3-scaffold
 description: Vue3 项目脚手架规范：目录结构、vite/路由/package.json 配置与构建验收要求
 whenToUse: 生成或重构 Vue3 项目骨架、配置 Vite 构建、添加页面或路由时
-version: 1.0.0
-allowedTools: readFile, readDir, writeFile, modifyFile, deleteFile
+ version: 1.1.0
+ allowedTools: readFile, glob, grep, writeFile, modifyFile, deleteFile
 ---
 
 # Vue3 脚手架规范

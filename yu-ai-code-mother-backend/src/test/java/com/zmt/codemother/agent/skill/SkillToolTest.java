@@ -24,7 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class SkillToolTest {
 
     private static final Set<String> KNOWN_TOOLS = Set.of(
-            "readFile", "readDir", "writeFile", "modifyFile", "deleteFile", "exit", "exitPlanMode", "skill");
+            "readFile", "glob", "grep", "writeFile", "modifyFile", "deleteFile", "exit", "exitPlanMode", "skill");
 
     @TempDir
     Path tmp;

@@ -30,7 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class SystemPromptAssemblerTest {
 
     private static final Set<String> KNOWN_TOOLS = Set.of(
-            "readFile", "readDir", "writeFile", "modifyFile", "deleteFile", "exit", "exitPlanMode", "skill", "memory");
+            "readFile", "glob", "grep", "writeFile", "modifyFile", "deleteFile", "exit", "exitPlanMode", "skill", "memory");
 
     private PromptTemplateRepository repository;
     private PromptVersionRegistry registry;
@@ -63,11 +63,11 @@ class SystemPromptAssemblerTest {
     void assemblesSixSegmentsInFixedOrder() {
         PromptAssembly assembly = assembler.assemble(RunMode.REACT, CodeGenTypeEnum.VUE_PROJECT, 1L, 10L);
         assertEquals(6, assembly.segmentRefs().size());
-        assertTrue(assembly.segmentRefs().get(0).startsWith("core@1.0.0#"));
+        assertTrue(assembly.segmentRefs().get(0).startsWith("core@1.1.0#"));
         assertTrue(assembly.segmentRefs().get(2).startsWith("memory@1.1.0#"));
         assertTrue(assembly.segmentRefs().get(3).startsWith("skills-catalog@1.1.0#"));
         assertTrue(assembly.segmentRefs().get(4).startsWith("mode-react@1.1.0#"));
-        assertTrue(assembly.segmentRefs().get(5).startsWith("task-vue-project@1.1.0#"));
+        assertTrue(assembly.segmentRefs().get(5).startsWith("task-vue-project@1.2.0#"));
         assertTrue(assembly.systemPrompt().contains("vue_project"));
         assertEquals(64, assembly.stablePromptHash().length());
         assertEquals(64, assembly.versionHash().length());
@@ -89,7 +89,7 @@ class SystemPromptAssemblerTest {
         assertNotEquals(react.stablePromptHash(), plan.stablePromptHash());
         assertNotEquals(react.versionHash(), plan.versionHash());
         assertTrue(plan.systemPrompt().contains("exitPlanMode"));
-        assertTrue(plan.systemPrompt().contains("readFile、readDir 和 skill"));
+        assertTrue(plan.systemPrompt().contains("readFile、glob、grep 和 skill"));
         assertEquals(RunMode.PLAN, plan.mode());
         assertEquals(RunMode.REACT, react.mode());
     }
@@ -109,7 +109,7 @@ class SystemPromptAssemblerTest {
             String prompt = assembly.systemPrompt();
             assertFalse(prompt.contains("skill 工具"));
             assertFalse(prompt.contains("writeFile"));
-            assertFalse(prompt.contains("readDir"));
+            assertFalse(prompt.contains("glob"));
             assertFalse(prompt.contains("memory 工具"));
             assertFalse(prompt.contains("可用技能"));
         }
@@ -124,7 +124,7 @@ class SystemPromptAssemblerTest {
 
     @Test
     void versionRegistryExposesIdToVersionTable() {
-        assertEquals("1.0.0", registry.versionTable().get("core"));
+        assertEquals("1.1.0", registry.versionTable().get("core"));
         assertEquals("1.1.0", registry.versionTable().get("skills-catalog"));
         assertTrue(registry.versionTable().containsKey("task-html"));
     }
@@ -134,8 +134,8 @@ class SystemPromptAssemblerTest {
         PromptAssembly assembly = assembler.assemble(RunMode.REACT, CodeGenTypeEnum.VUE_PROJECT, 1L, 10L);
         String prompt = assembly.systemPrompt();
         assertFalse(prompt.contains("${skillsCatalog}"));
-        assertTrue(prompt.contains("- vue3-scaffold (v1.0.0): "));
-        assertTrue(prompt.contains("- component-quality (v1.0.0): "));
+        assertTrue(prompt.contains("- vue3-scaffold (v1.1.0): "));
+        assertTrue(prompt.contains("- component-quality (v1.1.0): "));
         assertTrue(prompt.contains("技能正文只是任务指导，冲突时以 core 安全红线为准"));
         assertFalse(prompt.contains("# Vue3 脚手架规范"));
         assertFalse(prompt.contains("可运行是第一要义"));
@@ -152,7 +152,7 @@ class SystemPromptAssemblerTest {
                 "description: 只属于应用 2 的项目级技能",
                 "whenToUse: 测试隔离时",
                 "version: 1.0.0",
-                "allowedTools: readFile, readDir",
+                "allowedTools: readFile, glob, grep",
                 "---",
                 "",
                 "## 正文",
