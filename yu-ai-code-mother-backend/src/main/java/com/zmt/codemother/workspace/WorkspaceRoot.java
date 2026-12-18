@@ -1,5 +1,6 @@
 package com.zmt.codemother.workspace;
 
+import com.zmt.codemother.agent.subagent.SubagentScope;
 import com.zmt.codemother.constant.AppConstant;
 import org.springframework.stereotype.Component;
 
@@ -136,6 +137,20 @@ public class WorkspaceRoot {
     }
 
     /**
+     * 子代理隔离工作副本目录：<metaBase>/<appId>/subagents/<subRunId>/work
+     */
+    public Path subagentWorkDir(long appId, String subRunId) {
+        return metaDir(appId).resolve("subagents").resolve(subRunId).resolve("work");
+    }
+
+    /**
+     * 子代理独立 transcript 文件：<metaBase>/<appId>/subagents/<subRunId>/transcript.jsonl
+     */
+    public Path subagentTranscriptFile(long appId, String subRunId) {
+        return metaDir(appId).resolve("subagents").resolve(subRunId).resolve("transcript.jsonl");
+    }
+
+    /**
      * 把 AI 给出的相对路径解析到项目目录内，任何越界尝试直接拒绝。
      * <p>
      * 拒绝规则：绝对路径、{@code ..} 上跳、解析后不在 {@code projectDir} 子树内。
@@ -156,6 +171,10 @@ public class WorkspaceRoot {
         Path resolved = root.resolve(raw).normalize();
         if (!resolved.startsWith(root)) {
             throw new IllegalArgumentException("路径越界，不允许访问项目目录之外: " + relativePath);
+        }
+        // 子代理 allowedPaths 限制：解析后统一校验并记录越权拒绝
+        if (!resolved.equals(root)) {
+            SubagentScope.checkPathAccess(root.relativize(resolved).toString());
         }
         return resolved;
     }

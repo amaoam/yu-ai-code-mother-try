@@ -184,6 +184,11 @@ public class AiCodeGeneratorFacade {
                 public void onToolExecuted(ToolExecutionRequest request, String result) {
                     sink.next(JSONUtil.toJsonStr(new ToolExecutedMessage(request, result)));
                 }
+
+                @Override
+                public void onSubagentEvent(com.zmt.codemother.agent.subagent.SubagentEvent event) {
+                    sink.next(JSONUtil.toJsonStr(new com.zmt.codemother.ai.model.message.SubagentMessage(event)));
+                }
             };
             CompletableFuture<Void> running = agentLoop.run(task, emitter);
             running.whenComplete((ignored, error) -> {

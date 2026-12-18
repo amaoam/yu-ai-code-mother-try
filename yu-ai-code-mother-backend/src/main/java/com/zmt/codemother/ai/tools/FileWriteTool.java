@@ -3,6 +3,7 @@ package com.zmt.codemother.ai.tools;
 import cn.hutool.core.io.FileUtil;
 import cn.hutool.json.JSONObject;
 import com.zmt.codemother.agent.retrieval.CodeIndex;
+import com.zmt.codemother.agent.subagent.SubagentScope;
 import com.zmt.codemother.workspace.WorkspaceRoot;
 import dev.langchain4j.agent.tool.P;
 import dev.langchain4j.agent.tool.Tool;
@@ -43,7 +44,7 @@ public class FileWriteTool extends BaseTool {
     ) {
         try {
             // 路径统一收口到 WorkspaceRoot，绝对路径与 .. 越界会被拒绝
-            Path root = workspaceRoot.vueProjectDir(appId);
+            Path root = SubagentScope.effectiveProjectRoot(workspaceRoot, appId);
             Path path = workspaceRoot.resolveInsideProject(root, relativeFilePath);
             // 创建父目录（如果不存在）
             Path parentDir = path.getParent();

@@ -67,6 +67,33 @@
               </div>
               <div class="message-content">
                 <MarkdownRenderer v-if="message.content" :content="message.content" />
+                <div v-if="message.subagents && message.subagents.length" class="subagent-list">
+                  <details v-for="agent in message.subagents" :key="agent.subRunId" class="subagent-panel">
+                    <summary class="subagent-summary">
+                      <span class="subagent-name">子代理 {{ agent.name }}</span>
+                      <span class="subagent-status" :class="'status-' + (agent.status || 'RUNNING').toLowerCase()">
+                        {{ agent.status || '执行中' }}
+                      </span>
+                      <span class="subagent-meta">{{ agent.toolCount ?? 0 }} 次工具调用 · {{ agent.durationMs ?? '-' }}ms</span>
+                    </summary>
+                    <div class="subagent-body">
+                      <div v-if="agent.detail" class="subagent-detail-line">{{ agent.detail }}</div>
+                      <div v-if="agent.summary" class="subagent-summary-text">{{ agent.summary }}</div>
+                      <div v-if="agent.findings && agent.findings.length" class="subagent-findings">
+                        <div class="subagent-section-title">发现</div>
+                        <ul>
+                          <li v-for="(item, i) in agent.findings" :key="i">{{ item }}</li>
+                        </ul>
+                      </div>
+                      <div v-if="agent.denials && agent.denials.length" class="subagent-denials">
+                        <div class="subagent-section-title">越权拒绝记录</div>
+                        <ul>
+                          <li v-for="(item, i) in agent.denials" :key="i">{{ item }}</li>
+                        </ul>
+                      </div>
+                    </div>
+                  </details>
+                </div>
                 <PlanCard
                     v-if="message.plan"
                     :plan-id="message.plan.planId"
@@ -296,12 +323,26 @@ interface PlanInfo {
   status: 'PENDING' | 'APPROVED' | 'REJECTED'
 }
 
+interface SubagentPanel {
+  subRunId: string
+  name: string
+  phase?: string
+  status?: string
+  summary?: string
+  detail?: string
+  findings?: string[]
+  denials?: string[]
+  durationMs?: number
+  toolCount?: number
+}
+
 interface Message {
   type: 'user' | 'ai'
   content: string
   loading?: boolean
   createTime?: string
   plan?: PlanInfo
+  subagents?: SubagentPanel[]
 }
 
 const messages = ref<Message[]>([])
@@ -630,7 +671,34 @@ const openStream = (userMessage: string, aiMessageIndex: number, resume: boolean
       // 收到事件说明连接可用，重置连续重连计数
       reconnectAttempts = 0
       const content = parsed.d
-      if (content !== undefined && content !== null) {
+      if (typeof content === 'string' && content.startsWith('@@SUBAGENT@@') && content.endsWith('@@END@@')) {
+        // 子代理事件：单独进入可折叠面板，不污染主对话正文
+        try {
+          const payload = JSON.parse(content.slice('@@SUBAGENT@@'.length, -'@@END@@'.length))
+          const current = messages.value[aiMessageIndex].subagents || []
+          const changed = {
+            subRunId: payload.subRunId || '',
+            name: payload.name || '',
+            phase: payload.phase,
+            status: payload.status,
+            summary: payload.summary,
+            detail: payload.detail,
+            findings: payload.findings,
+            denials: payload.denials,
+            durationMs: payload.durationMs,
+            toolCount: payload.toolCount,
+          }
+          const idx = current.findIndex((item) => item.subRunId === changed.subRunId)
+          if (idx >= 0) {
+            current[idx] = { ...current[idx], ...changed }
+          } else {
+            current.push(changed)
+          }
+          messages.value[aiMessageIndex].subagents = current
+        } catch (e) {
+          console.error('解析子代理事件失败:', e)
+        }
+      } else if (content !== undefined && content !== null) {
         fullContent += content
         messages.value[aiMessageIndex].content = fullContent
         messages.value[aiMessageIndex].loading = false
@@ -1176,6 +1244,114 @@ onUnmounted(() => {
 
 .selected-element-alert {
   margin: 0 16px;
+}
+
+/* 子代理折叠面板 */
+.subagent-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.subagent-panel {
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  background: #f8fafc;
+  font-size: 13px;
+  color: #374151;
+}
+
+.subagent-panel > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.subagent-panel > summary::-webkit-details-marker {
+  display: none;
+}
+
+.subagent-panel > summary::before {
+  content: '▸';
+  color: #6b7280;
+  transition: transform 0.15s ease;
+}
+
+.subagent-panel[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.subagent-name {
+  font-weight: 600;
+  color: #111827;
+}
+
+.subagent-status {
+  padding: 1px 8px;
+  border-radius: 10px;
+  font-size: 12px;
+  background: #e5e7eb;
+  color: #374151;
+}
+
+.subagent-status.status-completed {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.subagent-status.status-failed,
+.subagent-status.status-timeout,
+.subagent-status.status-budget_exceeded,
+.subagent-status.status-max_turns {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.subagent-meta {
+  color: #6b7280;
+  font-size: 12px;
+}
+
+.subagent-body {
+  padding: 4px 12px 10px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-top: 1px dashed #e5e7eb;
+}
+
+.subagent-detail-line {
+  color: #6b7280;
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.subagent-summary-text {
+  color: #1f2937;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.subagent-section-title {
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+
+.subagent-findings ul,
+.subagent-denials ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.subagent-denials {
+  color: #b45309;
 }
 
 /* 响应式设计 */

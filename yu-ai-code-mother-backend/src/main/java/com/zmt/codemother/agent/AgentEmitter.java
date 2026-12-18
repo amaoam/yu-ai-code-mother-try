@@ -1,5 +1,6 @@
 package com.zmt.codemother.agent;
 
+import com.zmt.codemother.agent.subagent.SubagentEvent;
 import dev.langchain4j.agent.tool.ToolExecutionRequest;
 
 /**
@@ -24,4 +25,10 @@ public interface AgentEmitter {
      * 工具执行完毕
      */
     void onToolExecuted(ToolExecutionRequest request, String result);
+
+    /**
+     * 子代理生命周期事件（开始/工具轨迹/结束）；默认忽略，SSE JSON 流会转成 subagent 消息
+     */
+    default void onSubagentEvent(SubagentEvent event) {
+    }
 }

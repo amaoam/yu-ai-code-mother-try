@@ -4,8 +4,10 @@ import com.zmt.codemother.agent.RunMode;
 import com.zmt.codemother.agent.memory.MemoryRenderer;
 import com.zmt.codemother.agent.memory.MemoryService;
 import com.zmt.codemother.agent.skill.SkillRegistry;
+import com.zmt.codemother.agent.subagent.SubagentDefinitionRegistry;
 import com.zmt.codemother.model.enums.CodeGenTypeEnum;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -27,13 +29,23 @@ public class SystemPromptAssembler {
     private final PromptVersionRegistry versionRegistry;
     private final SkillRegistry skillRegistry;
     private final MemoryService memoryService;
+    private final SubagentDefinitionRegistry subagentRegistry;
 
+    @Autowired
     public SystemPromptAssembler(PromptTemplateRepository repository, PromptVersionRegistry versionRegistry,
-                                 SkillRegistry skillRegistry, MemoryService memoryService) {
+                                 SkillRegistry skillRegistry, MemoryService memoryService,
+                                 SubagentDefinitionRegistry subagentRegistry) {
         this.repository = repository;
         this.versionRegistry = versionRegistry;
         this.skillRegistry = skillRegistry;
         this.memoryService = memoryService;
+        this.subagentRegistry = subagentRegistry;
+    }
+
+    /** 测试用构造器：不含子代理目录 */
+    public SystemPromptAssembler(PromptTemplateRepository repository, PromptVersionRegistry versionRegistry,
+                                 SkillRegistry skillRegistry, MemoryService memoryService) {
+        this(repository, versionRegistry, skillRegistry, memoryService, null);
     }
 
     /**
@@ -54,6 +66,10 @@ public class SystemPromptAssembler {
             PromptTemplate template = repository.require(id);
             sb.append(repository.render(id, variables).trim()).append("\n\n");
             segmentRefs.add(id + "@" + template.version() + "#" + template.hash().substring(0, 12));
+        }
+        if (subagentRegistry != null && effectiveMode == RunMode.REACT && codeGenType == CodeGenTypeEnum.VUE_PROJECT) {
+            sb.append("## 可用子代理（通过 task 工具派发，改动由 applyPatch 合并）\n")
+                    .append(subagentRegistry.catalog(appId)).append("\n\n");
         }
         String systemPrompt = sb.toString().trim();
         PromptAssembly assembly = new PromptAssembly(

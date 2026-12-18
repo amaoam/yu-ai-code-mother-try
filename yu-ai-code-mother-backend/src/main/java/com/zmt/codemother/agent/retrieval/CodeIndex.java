@@ -1,5 +1,6 @@
 package com.zmt.codemother.agent.retrieval;
 
+import com.zmt.codemother.agent.subagent.SubagentScope;
 import com.zmt.codemother.workspace.WorkspaceRoot;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -61,7 +62,10 @@ public class CodeIndex {
     private static final Pattern PY_DEF = Pattern.compile("^\\s*(?:async\\s+)?def\\s+([A-Za-z_]\\w*)");
 
     private final WorkspaceRoot workspaceRoot;
-    private final Map<Long, CachedIndex> cache = new ConcurrentHashMap<>();
+    /**
+     * key 为 app:<appId>（主项目）或 sub:<appId>:<subRunId>（子代理隔离副本）
+     */
+    private final Map<String, CachedIndex> cache = new ConcurrentHashMap<>();
 
     public CodeIndex(WorkspaceRoot workspaceRoot) {
         this.workspaceRoot = workspaceRoot;
@@ -89,26 +93,35 @@ public class CodeIndex {
     }
 
     public IndexSnapshot snapshot(long appId) {
-        Path root = workspaceRoot.vueProjectDir(appId);
+        SubagentScope scope = SubagentScope.current();
+        String key;
+        Path root;
+        if (scope != null && scope.getAppId() == appId) {
+            key = "sub:" + appId + ":" + scope.getSubRunId();
+            root = scope.getStagingRoot();
+        } else {
+            key = "app:" + appId;
+            root = workspaceRoot.vueProjectDir(appId);
+        }
         Map<String, FileStamp> fingerprint = scanFingerprint(root);
-        CachedIndex cached = cache.get(appId);
+        CachedIndex cached = cache.get(key);
         if (cached != null && cached.fingerprint().equals(fingerprint)) {
             return cached.snapshot();
         }
         IndexSnapshot snapshot = buildSnapshot(appId, root, fingerprint);
-        if (cache.size() >= MAX_CACHE_APPS && !cache.containsKey(appId)) {
-            Iterator<Long> it = cache.keySet().iterator();
+        if (cache.size() >= MAX_CACHE_APPS && !cache.containsKey(key)) {
+            Iterator<String> it = cache.keySet().iterator();
             if (it.hasNext()) {
                 it.next();
                 it.remove();
             }
         }
-        cache.put(appId, new CachedIndex(fingerprint, snapshot));
+        cache.put(key, new CachedIndex(fingerprint, snapshot));
         return snapshot;
     }
 
     public void invalidate(long appId) {
-        cache.remove(appId);
+        cache.keySet().removeIf(k -> k.equals("app:" + appId) || k.startsWith("sub:" + appId + ":"));
     }
 
     public List<SymbolHit> findSymbols(long appId, String query) {

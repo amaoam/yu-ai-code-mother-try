@@ -28,4 +28,21 @@ public interface RunRuntime {
     default long userId() {
         return 0L;
     }
+
+    /**
+     * 是否把工具调用写入 tool_invocation（子代理使用独立 transcript，不写入主运行的表）
+     */
+    default boolean persistsToolInvocations() {
+        return true;
+    }
+
+    /**
+     * 累计本次运行消耗的 token（子代理预算统计用）
+     */
+    default void addTokens(long tokens) {
+    }
+
+    default long tokensUsed() {
+        return 0L;
+    }
 }

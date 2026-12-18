@@ -43,6 +43,12 @@ public class ContextManager {
         String runId = runtime == null ? "local" : runtime.runId();
         String systemPrompt = task.getSystemPrompt();
         long fixedTokens = tokenEstimator.estimate(systemPrompt) + estimateTools(task);
+        if (task.isSubagent()) {
+            // 子代理只看到自己的独立 transcript（不含父对话历史），且不做 autoCompact 以免污染主对话摘要
+            List<AgentMessage> subActive = compactor.microCompact(
+                    transcriptStore.activeMessagesOfSubagent(appId, task.getSubRunId()));
+            return contextBuilder.build(systemPrompt, subActive, estimate(subActive, fixedTokens));
+        }
         List<AgentMessage> active = compactor.microCompact(transcriptStore.activeMessages(appId));
         ContextUsage usage = estimate(active, fixedTokens);
         if (usage.exceeds(budget.getAutoCompactRatio())) {
@@ -67,8 +73,12 @@ public class ContextManager {
             return 0;
         }
         try {
-            return tokenEstimator.estimate(
-                    objectMapper.writeValueAsString(toolRegistry.specifications(task.effectiveMode())));
+            var specifications = toolRegistry.specifications(task.effectiveMode());
+            if (task.isSubagent()) {
+                List<String> allowed = task.getAllowedTools() == null ? List.of() : task.getAllowedTools();
+                specifications = specifications.stream().filter(s -> allowed.contains(s.name())).toList();
+            }
+            return tokenEstimator.estimate(objectMapper.writeValueAsString(specifications));
         } catch (Exception e) {
             log.warn("计算工具规格 token 失败: {}", e.getMessage());
             return 0;

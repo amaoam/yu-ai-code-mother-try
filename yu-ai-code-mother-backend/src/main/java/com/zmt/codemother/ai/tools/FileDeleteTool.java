@@ -2,6 +2,7 @@ package com.zmt.codemother.ai.tools;
 
 import cn.hutool.json.JSONObject;
 import com.zmt.codemother.agent.retrieval.CodeIndex;
+import com.zmt.codemother.agent.subagent.SubagentScope;
 import com.zmt.codemother.workspace.WorkspaceRoot;
 import dev.langchain4j.agent.tool.P;
 import dev.langchain4j.agent.tool.Tool;
@@ -39,7 +40,7 @@ public class FileDeleteTool extends BaseTool {
     ) {
         try {
             // 路径统一收口到 WorkspaceRoot，绝对路径与 .. 越界会被拒绝
-            Path root = workspaceRoot.vueProjectDir(appId);
+            Path root = SubagentScope.effectiveProjectRoot(workspaceRoot, appId);
             Path path = workspaceRoot.resolveInsideProject(root, relativeFilePath);
             if (!Files.exists(path)) {
                 return "警告：文件不存在，无需删除 - " + relativeFilePath;

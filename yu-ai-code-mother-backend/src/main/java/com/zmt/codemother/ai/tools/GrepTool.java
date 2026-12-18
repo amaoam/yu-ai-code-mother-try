@@ -3,6 +3,7 @@ package com.zmt.codemother.ai.tools;
 import cn.hutool.json.JSONObject;
 import com.zmt.codemother.agent.retrieval.CodeIndex;
 import com.zmt.codemother.agent.retrieval.GlobPattern;
+import com.zmt.codemother.agent.subagent.SubagentScope;
 import com.zmt.codemother.workspace.WorkspaceRoot;
 import dev.langchain4j.agent.tool.P;
 import dev.langchain4j.agent.tool.Tool;
@@ -80,7 +81,7 @@ public class GrepTool extends BaseTool {
                 return TOOL_FAILURE_PREFIX + "grep, 错误: offset 不能小于 0";
             }
             int pageSize = limit == null ? DEFAULT_LIMIT : Math.max(1, Math.min(limit, MAX_LIMIT));
-            Path root = workspaceRoot.vueProjectDir(appId);
+            Path root = SubagentScope.effectiveProjectRoot(workspaceRoot, appId);
             if (!Files.isDirectory(root)) {
                 return "未找到匹配内容：项目目录为空";
             }
@@ -99,7 +100,7 @@ public class GrepTool extends BaseTool {
             CodeIndex.IndexSnapshot snapshot = codeIndex.snapshot(appId);
             List<CodeIndex.IndexedFile> candidates = new ArrayList<>();
             for (CodeIndex.IndexedFile file : snapshot.files()) {
-                if (!CodeIndex.underPrefix(file.path(), prefix)) {
+                if (!CodeIndex.underPrefix(file.path(), prefix) || !SubagentScope.isPathAllowed(file.path())) {
                     continue;
                 }
                 if (filter != null && !filter.matches(file.path())) {

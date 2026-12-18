@@ -3,6 +3,7 @@ package com.zmt.codemother.ai.tools;
 import cn.hutool.json.JSONObject;
 import com.zmt.codemother.agent.retrieval.CodeIndex;
 import com.zmt.codemother.agent.retrieval.GlobPattern;
+import com.zmt.codemother.agent.subagent.SubagentScope;
 import com.zmt.codemother.workspace.WorkspaceRoot;
 import dev.langchain4j.agent.tool.P;
 import dev.langchain4j.agent.tool.Tool;
@@ -46,7 +47,7 @@ public class GlobTool extends BaseTool {
             if (pattern == null || pattern.isBlank()) {
                 return TOOL_FAILURE_PREFIX + "glob, 错误: pattern 不能为空";
             }
-            Path root = workspaceRoot.vueProjectDir(appId);
+            Path root = SubagentScope.effectiveProjectRoot(workspaceRoot, appId);
             if (!Files.isDirectory(root)) {
                 return "项目目录为空，尚无任何文件";
             }
@@ -67,7 +68,8 @@ public class GlobTool extends BaseTool {
             List<String> matched = new ArrayList<>();
             int total = 0;
             for (String rel : snapshot.filePaths()) {
-                if (!CodeIndex.underPrefix(rel, prefix) || !compiled.matches(rel)) {
+                if (!CodeIndex.underPrefix(rel, prefix) || !compiled.matches(rel)
+                        || !SubagentScope.isPathAllowed(rel)) {
                     continue;
                 }
                 total++;

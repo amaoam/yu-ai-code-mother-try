@@ -107,6 +107,19 @@ public class JsonMessageStreamHandler {
                 chatHistoryStringBuilder.append(output);
                 return output;
             }
+            case SUBAGENT -> {
+                SubagentMessage subagent = JSONUtil.toBean(chunk, SubagentMessage.class);
+                if ("finished".equals(subagent.getPhase())) {
+                    // 只把子代理的一行结论写入聊天历史，过程轨迹由前端可折叠面板实时展示
+                    chatHistoryStringBuilder.append("\n\n[子代理] ").append(subagent.getName()).append(' ')
+                            .append(subagent.getStatus()).append("（")
+                            .append(subagent.getDurationMs() == null ? 0L : subagent.getDurationMs())
+                            .append("ms）：").append(subagent.getSummary() == null ? "" : subagent.getSummary())
+                            .append("\n\n");
+                }
+                // 哨兵包裹：前端据此识别为子代理事件而不拼进主对话正文
+                return "@@SUBAGENT@@" + chunk + "@@END@@";
+            }
             default -> {
                 log.error("不支持的消息类型: {}", typeEnum);
                 return "";

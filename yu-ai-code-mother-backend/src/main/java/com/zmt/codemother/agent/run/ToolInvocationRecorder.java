@@ -32,7 +32,7 @@ public class ToolInvocationRecorder {
      */
     public Long record(RunRuntime runtime, ToolExecutionRequest request, String result,
                        String status, long durationMs) {
-        if (runtime == null || request == null) {
+        if (runtime == null || request == null || !runtime.persistsToolInvocations()) {
             return null;
         }
         LocalDateTime now = LocalDateTime.now();

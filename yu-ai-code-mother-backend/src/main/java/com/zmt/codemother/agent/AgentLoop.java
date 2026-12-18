@@ -18,6 +18,8 @@ import com.zmt.codemother.agent.retrieval.RelevantFileSet;
 import com.zmt.codemother.agent.run.CancelToken;
 import com.zmt.codemother.agent.run.RunRuntime;
 import com.zmt.codemother.agent.run.ToolInvocationRecorder;
+import com.zmt.codemother.agent.subagent.SubagentBudgetExceededException;
+import com.zmt.codemother.agent.subagent.SubagentScope;
 import com.zmt.codemother.ai.tools.BaseTool;
 import com.zmt.codemother.ai.tools.ExitPlanModeTool;
 import com.zmt.codemother.exception.BusinessException;
@@ -108,6 +110,13 @@ public class AgentLoop {
     public CompletableFuture<Void> run(AgentTask task, AgentEmitter emitter) {
         StreamingChatModel streamingChatModel =
                 SpringContextUtil.getBean("streamingChatModelPrototype", StreamingChatModel.class);
+        return run(task, emitter, streamingChatModel);
+    }
+
+    /**
+     * 指定模型的异步执行入口，供子代理与单测注入可控的 StreamingChatModel
+     */
+    public CompletableFuture<Void> run(AgentTask task, AgentEmitter emitter, StreamingChatModel streamingChatModel) {
         return CompletableFuture.runAsync(() -> loop(task, streamingChatModel, emitter), EXECUTOR);
     }
 
@@ -120,9 +129,11 @@ public class AgentLoop {
         if (monitorContext != null) {
             MonitorContextHolder.setContext(monitorContext);
         }
+        AgentLoopContext.set(emitter);
         try {
             doLoop(task, streamingChatModel, emitter);
         } finally {
+            AgentLoopContext.clear();
             MonitorContextHolder.clearContext();
         }
     }
@@ -134,11 +145,15 @@ public class AgentLoop {
         long appId = task.getAppId();
         RunMode mode = task.effectiveMode();
         // 本轮用户输入先落 transcript，模型看到的上下文由 ContextManager 从 transcript 装配
-        transcriptStore.append(appId, runId, Role.USER, List.of(new TextBlock(task.getUserMessage())));
+        appendTranscript(task, appId, runId, Role.USER, List.of(new TextBlock(task.getUserMessage())));
         appendRelevantFilesHint(task, appId, runId);
-        // PLAN 模式按模式过滤工具规格：写类工具既不下发也不可执行
+        // PLAN 模式按模式过滤工具规格：写类工具既不下发也不可执行；子代理再按 allowedTools 收窄
         List<ToolSpecification> specifications = task.isToolsEnabled()
                 ? toolRegistry.specifications(mode) : List.of();
+        if (task.isSubagent() && !specifications.isEmpty()) {
+            List<String> allowed = task.getAllowedTools() == null ? List.of() : task.getAllowedTools();
+            specifications = specifications.stream().filter(s -> allowed.contains(s.name())).toList();
+        }
         int planNudges = 0;
         for (int turn = 1; turn <= task.getMaxTurns(); turn++) {
             // 检查点一：每轮模型请求之前
@@ -146,18 +161,18 @@ public class AgentLoop {
             PromptBundle bundle = contextManager.prepare(task);
             long estimatedInput = bundle.usage().estimatedInputTokens();
             ChatResponse response = callModel(streamingChatModel, bundle, specifications, emitter, cancelToken);
-            observeUsage(estimatedInput, response);
+            observeUsage(task, runtime, estimatedInput, response);
             // 检查点一（后置）：取消发生在模型请求进行中时，这里立刻收口，不把本轮结果写回 transcript
             throwIfCancelled(cancelToken);
             AiMessage aiMessage = response.aiMessage();
             List<ToolExecutionRequest> requests = aiMessage.toolExecutionRequests() == null
                     ? List.of() : aiMessage.toolExecutionRequests();
-            transcriptStore.append(appId, runId, Role.ASSISTANT, assistantBlocks(aiMessage, requests));
+            appendTranscript(task, appId, runId, Role.ASSISTANT, assistantBlocks(aiMessage, requests));
             if (requests.isEmpty()) {
                 // PLAN 模式下模型只用文本回答计划时，轻推它改用 exitPlanMode（最多推 PLAN_NUDGE_LIMIT 次）
                 if (mode == RunMode.PLAN && planNudges < PLAN_NUDGE_LIMIT) {
                     planNudges++;
-                    transcriptStore.append(appId, runId, Role.USER, List.of(new TextBlock(
+                    appendTranscript(task, appId, runId, Role.USER, List.of(new TextBlock(
                             "请调用 exitPlanMode 工具提交完整执行计划，不要只输出文字。")));
                     continue;
                 }
@@ -170,15 +185,36 @@ public class AgentLoop {
                 throwIfCancelled(cancelToken);
                 emitter.onToolRequest(request);
                 long startedAt = System.currentTimeMillis();
+                SubagentScope scope = SubagentScope.current();
+                if (scope != null) {
+                    scope.setCurrentTool(request.name());
+                }
                 String deniedReason = modeDeniedReason(mode, request.name());
+                if (deniedReason == null && task.isSubagent()) {
+                    List<String> allowed = task.getAllowedTools() == null ? List.of() : task.getAllowedTools();
+                    if (!allowed.contains(request.name())) {
+                        deniedReason = "工具 " + request.name() + " 不在子代理「" + task.getSubagentName()
+                                + "」允许的工具列表内，已拒绝执行。";
+                        SubagentScope.recordDenial(request.name(), null, deniedReason, "TOOL");
+                    }
+                }
+                if (deniedReason == null && scope != null) {
+                    // 在工具真正读写文件之前按 allowedPaths 预检，拒绝记录会随子代理结果回传主 Agent
+                    String pathArg = extractPathArgument(request.arguments());
+                    if (pathArg != null && !pathArg.isBlank() && !scope.allows(pathArg)) {
+                        deniedReason = "路径越界：不允许访问 " + pathArg + "（子代理 " + scope.getName()
+                                + " 的 allowedPaths 限制为 " + scope.getAllowedPaths() + "）";
+                        SubagentScope.recordDenial(request.name(), pathArg, deniedReason, "PATH");
+                    }
+                }
                 if (deniedReason != null) {
                     // 越权工具调用：不执行，返回拒绝原因并留下 DENIED 记录
-                    recordToolResult(runtime, appId, runId, request, deniedReason, "DENIED", startedAt);
+                    recordToolResult(task, runtime, appId, runId, request, deniedReason, "DENIED", startedAt);
                     emitter.onToolExecuted(request, deniedReason);
                     continue;
                 }
                 if (ExitPlanModeTool.TOOL_NAME.equals(request.name())) {
-                    if (handleExitPlanMode(runtime, appId, runId, request, emitter, startedAt)) {
+                    if (handleExitPlanMode(task, runtime, appId, runId, request, emitter, startedAt)) {
                         // 计划已提交，规划阶段到此结束，等待用户批准
                         return;
                     }
@@ -186,7 +222,7 @@ public class AgentLoop {
                 }
                 String result = executeTool(request, appId);
                 String status = resolveToolStatus(result);
-                recordToolResult(runtime, appId, runId, request, result, status, startedAt);
+                recordToolResult(task, runtime, appId, runId, request, result, status, startedAt);
                 emitter.onToolExecuted(request, result);
             }
         }
@@ -198,13 +234,13 @@ public class AgentLoop {
      * 任务开始时注入相关文件候选清单（只有路径，不含正文），供模型自行决定读哪些文件。
      */
     private void appendRelevantFilesHint(AgentTask task, long appId, String runId) {
-        if (!task.isToolsEnabled() || relevantFileSet == null) {
+        if (!task.isToolsEnabled() || relevantFileSet == null || task.isSubagent()) {
             return;
         }
         try {
             String hint = relevantFileSet.renderHint(appId, task.getUserMessage());
             if (hint != null && !hint.isBlank()) {
-                transcriptStore.append(appId, runId, Role.USER, List.of(new TextBlock(hint)));
+                appendTranscript(task, appId, runId, Role.USER, List.of(new TextBlock(hint)));
             }
         } catch (Exception e) {
             log.warn("生成相关文件候选提示失败 appId={}：{}", appId, e.getMessage());
@@ -229,18 +265,18 @@ public class AgentLoop {
      * 处理 exitPlanMode：计划为空按工具失败处理并继续循环；
      * 计划有效则落盘并通过 runtime 记录，返回 true 表示规划阶段结束。
      */
-    private boolean handleExitPlanMode(RunRuntime runtime, long appId, String runId,
+    private boolean handleExitPlanMode(AgentTask task, RunRuntime runtime, long appId, String runId,
                                        ToolExecutionRequest request, AgentEmitter emitter, long startedAt) {
         String plan = extractPlanText(request.arguments());
         if (plan == null || plan.isBlank()) {
             String failure = TOOL_FAILURE_PREFIX + request.name() + ", 错误: 计划内容不能为空";
-            recordToolResult(runtime, appId, runId, request, failure, "FAILED", startedAt);
+            recordToolResult(task, runtime, appId, runId, request, failure, "FAILED", startedAt);
             emitter.onToolExecuted(request, failure);
             return false;
         }
         PlanRecord record = planStore.submit(appId, runId, plan);
         String result = "计划已提交（planId=" + record.getPlanId() + "），等待用户批准后执行";
-        recordToolResult(runtime, appId, runId, request, result, "SUCCESS", startedAt);
+        recordToolResult(task, runtime, appId, runId, request, result, "SUCCESS", startedAt);
         emitter.onToolExecuted(request, result);
         if (runtime != null) {
             runtime.planSubmitted(record.getPlanId(), plan);
@@ -263,15 +299,42 @@ public class AgentLoop {
     /**
      * 工具结果落库并追加到 transcript
      */
-    private void recordToolResult(RunRuntime runtime, long appId, String runId, ToolExecutionRequest request,
-                                  String result, String status, long startedAt) {
+    private void recordToolResult(AgentTask task, RunRuntime runtime, long appId, String runId,
+                                  ToolExecutionRequest request, String result, String status, long startedAt) {
         long durationMs = System.currentTimeMillis() - startedAt;
         Long invocationId = toolInvocationRecorder.record(runtime, request, result, status, durationMs);
         String resultRef = invocationId == null ? null
                 : ToolInvocationResultResolver.PREFIX + invocationId;
         boolean failed = "FAILED".equals(status) || "DENIED".equals(status);
-        transcriptStore.append(appId, runId, Role.TOOL, List.of(
+        appendTranscript(task, appId, runId, Role.TOOL, List.of(
                 ToolResultBlock.fresh(request.id(), request.name(), result, failed, resultRef)));
+    }
+
+    /**
+     * 主运行写应用 transcript；子代理写独立 transcript，保证不会把子代理上下文混入主对话
+     */
+    private void appendTranscript(AgentTask task, long appId, String runId, Role role, List<ContentBlock> blocks) {
+        if (task.isSubagent()) {
+            transcriptStore.appendSubagent(appId, task.getSubRunId(), role, blocks);
+        } else {
+            transcriptStore.append(appId, runId, role, blocks);
+        }
+    }
+
+    private String extractPathArgument(String arguments) {
+        if (arguments == null || arguments.isBlank()) {
+            return null;
+        }
+        try {
+            cn.hutool.json.JSONObject obj = JSONUtil.parseObj(arguments);
+            String path = obj.getStr("relativeFilePath");
+            if (path != null && !path.isBlank()) {
+                return path;
+            }
+            return obj.getStr("path");
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     /**
@@ -294,17 +357,31 @@ public class AgentLoop {
     /**
      * 用真实 tokenUsage 校准 TokenEstimator（估算误差目标 ≤10%）
      */
-    private void observeUsage(long estimatedInput, ChatResponse response) {
+    private void observeUsage(AgentTask task, RunRuntime runtime, long estimatedInput, ChatResponse response) {
         if (response == null) {
             return;
         }
         TokenUsage tokenUsage = response.tokenUsage();
-        if (tokenUsage == null || tokenUsage.inputTokenCount() == null) {
-            return;
+        long used = 0;
+        if (tokenUsage != null && tokenUsage.inputTokenCount() != null) {
+            Integer actual = tokenUsage.inputTokenCount();
+            if (actual > 0 && estimatedInput > 0) {
+                tokenEstimator.observe(estimatedInput, actual);
+            }
+            long output = tokenUsage.outputTokenCount() == null ? 0L : tokenUsage.outputTokenCount();
+            used = actual + output;
         }
-        Integer actual = tokenUsage.inputTokenCount();
-        if (actual > 0 && estimatedInput > 0) {
-            tokenEstimator.observe(estimatedInput, actual);
+        if (used <= 0) {
+            AiMessage message = response.aiMessage();
+            String text = message == null || message.text() == null ? "" : message.text();
+            used = estimatedInput + tokenEstimator.estimate(text);
+        }
+        if (runtime != null) {
+            runtime.addTokens(used);
+            if (task.getTokenBudget() > 0 && runtime.tokensUsed() > task.getTokenBudget()) {
+                throw new SubagentBudgetExceededException("子代理 token 预算超限：已用 "
+                        + runtime.tokensUsed() + " 超过预算 " + task.getTokenBudget());
+            }
         }
     }
 

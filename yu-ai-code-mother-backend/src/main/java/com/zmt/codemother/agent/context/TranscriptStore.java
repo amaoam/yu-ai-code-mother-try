@@ -18,8 +18,8 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * 对话记录存储：每个应用一份 append-only 的 transcript.jsonl，落在 <base>/.meta/<appId>/ 下。
- * 进程重启后从文件恢复；摘要消息（SUMMARY）表示之前的对话已被压缩覆盖。
+ * 对话记录存储：主运行每个应用一份 transcript.jsonl；子代理每次运行一份独立 transcript.jsonl，
+ * 均落在 <base>/.meta/<appId>/ 下。进程重启后从文件恢复；摘要消息（SUMMARY）表示之前的对话已被压缩覆盖。
  */
 @Slf4j
 @Component
@@ -32,22 +32,39 @@ public class TranscriptStore {
      * 单独构造 ObjectMapper，避免全局 Long→String 序列化干扰 seq 的数值读写
      */
     private final ObjectMapper mapper = new ObjectMapper();
-    private final Map<Long, AppTranscript> cache = new ConcurrentHashMap<>();
+    /**
+     * key 为 app:<appId> 或 sub:<appId>:<subRunId>，子代理 transcript 与主对话物理隔离
+     */
+    private final Map<String, AppTranscript> cache = new ConcurrentHashMap<>();
 
     public TranscriptStore(WorkspaceRoot workspaceRoot) {
         this.workspaceRoot = workspaceRoot;
     }
 
-    /**
-     * 追加一条消息并落盘，返回带 seq 的完整消息
-     */
     public AgentMessage append(long appId, String runId, Role role, List<ContentBlock> blocks) {
-        AppTranscript transcript = cache.computeIfAbsent(appId, this::loadTranscript);
+        String key = appKey(appId);
+        AppTranscript transcript = cache.computeIfAbsent(key, k -> loadTranscript(key, transcriptFile(appId), appId, null));
+        return appendTo(transcript, () -> transcriptFile(appId), appId, null, runId, role, blocks);
+    }
+
+    /**
+     * 子代理独立 transcript：runId 固定为 subRunId，不写入主对话的 transcript.jsonl
+     */
+    public AgentMessage appendSubagent(long appId, String subRunId, Role role, List<ContentBlock> blocks) {
+        String key = subKey(appId, subRunId);
+        AppTranscript transcript = cache.computeIfAbsent(key,
+                k -> loadTranscript(key, workspaceRoot.subagentTranscriptFile(appId, subRunId), appId, subRunId));
+        return appendTo(transcript, () -> workspaceRoot.subagentTranscriptFile(appId, subRunId),
+                appId, subRunId, subRunId, role, blocks);
+    }
+
+    private AgentMessage appendTo(AppTranscript transcript, java.util.function.Supplier<Path> fileSupplier,
+                                  long appId, String subRunId, String runId, Role role, List<ContentBlock> blocks) {
         synchronized (transcript) {
             long seq = transcript.nextSeq;
             AgentMessage message = new AgentMessage(seq, runId, role, blocks, System.currentTimeMillis());
             try {
-                Path file = transcriptFile(appId);
+                Path file = fileSupplier.get();
                 Files.createDirectories(file.getParent());
                 String line = mapper.writeValueAsString(message) + "\n";
                 Files.writeString(file, line, StandardCharsets.UTF_8,
@@ -61,14 +78,27 @@ public class TranscriptStore {
         }
     }
 
+    public List<AgentMessage> activeMessages(long appId) {
+        return activeOf(cache.computeIfAbsent(appKey(appId),
+                k -> loadTranscript(k, transcriptFile(appId), appId, null)));
+    }
+
+    public List<AgentMessage> activeMessagesOfSubagent(long appId, String subRunId) {
+        return activeOf(cache.computeIfAbsent(subKey(appId, subRunId),
+                k -> loadTranscript(k, workspaceRoot.subagentTranscriptFile(appId, subRunId), appId, subRunId)));
+    }
+
     /**
      * 当前活跃上下文：最新一条摘要 + 摘要未覆盖的所有消息。
      * <p>
      * 摘要消息是压缩时追加在 transcript 末尾的，它的 seq 大于被保留的原文轮次，
      * 所以判断覆盖范围要用 SummaryBlock 的 toSeq（被压缩区间末尾），不能用摘要自身的 seq。
      */
-    public List<AgentMessage> activeMessages(long appId) {
-        List<AgentMessage> all = allMessages(appId);
+    private List<AgentMessage> activeOf(AppTranscript transcript) {
+        List<AgentMessage> all;
+        synchronized (transcript) {
+            all = List.copyOf(transcript.messages);
+        }
         AgentMessage latestSummary = null;
         for (AgentMessage message : all) {
             if (message.role() == Role.SUMMARY) {
@@ -76,7 +106,7 @@ public class TranscriptStore {
             }
         }
         if (latestSummary == null) {
-            return List.copyOf(all);
+            return all;
         }
         List<AgentMessage> active = new ArrayList<>();
         active.add(latestSummary);
@@ -89,9 +119,6 @@ public class TranscriptStore {
         return active;
     }
 
-    /**
-     * 摘要覆盖到的 seq；没有 SummaryBlock 时退回摘要自身的 seq
-     */
     private long coveredUntil(AgentMessage summary) {
         long covered = summary.seq();
         for (ContentBlock block : summary.blocks()) {
@@ -102,18 +129,25 @@ public class TranscriptStore {
         return covered;
     }
 
-    /**
-     * 返回全部消息快照（含历史摘要）
-     */
     public List<AgentMessage> allMessages(long appId) {
-        AppTranscript transcript = cache.computeIfAbsent(appId, this::loadTranscript);
+        return allOf(cache.computeIfAbsent(appKey(appId),
+                k -> loadTranscript(k, transcriptFile(appId), appId, null)));
+    }
+
+    public List<AgentMessage> allSubagentMessages(long appId, String subRunId) {
+        return allOf(cache.computeIfAbsent(subKey(appId, subRunId),
+                k -> loadTranscript(k, workspaceRoot.subagentTranscriptFile(appId, subRunId), appId, subRunId)));
+    }
+
+    private List<AgentMessage> allOf(AppTranscript transcript) {
         synchronized (transcript) {
             return List.copyOf(transcript.messages);
         }
     }
 
     public long lastSeq(long appId) {
-        AppTranscript transcript = cache.computeIfAbsent(appId, this::loadTranscript);
+        AppTranscript transcript = cache.computeIfAbsent(appKey(appId),
+                k -> loadTranscript(k, transcriptFile(appId), appId, null));
         synchronized (transcript) {
             return transcript.nextSeq - 1;
         }
@@ -123,9 +157,16 @@ public class TranscriptStore {
         return workspaceRoot.metaDir(appId).resolve(TRANSCRIPT_FILE);
     }
 
-    private AppTranscript loadTranscript(long appId) {
+    private static String appKey(long appId) {
+        return "app:" + appId;
+    }
+
+    private static String subKey(long appId, String subRunId) {
+        return "sub:" + appId + ":" + subRunId;
+    }
+
+    private AppTranscript loadTranscript(String key, Path file, long appId, String subRunId) {
         AppTranscript transcript = new AppTranscript();
-        Path file = transcriptFile(appId);
         if (!Files.exists(file)) {
             return transcript;
         }
@@ -140,8 +181,7 @@ public class TranscriptStore {
                     transcript.messages.add(message);
                     transcript.nextSeq = Math.max(transcript.nextSeq, message.seq() + 1);
                 } catch (Exception e) {
-                    // 崩溃时可能留下半行，跳过坏行继续恢复后续消息
-                    log.warn("跳过无法解析的对话记录行, appId={}: {}", appId, e.getMessage());
+                    log.warn("跳过无法解析的对话记录行, key={}: {}", key, e.getMessage());
                 }
             }
         } catch (IOException e) {
