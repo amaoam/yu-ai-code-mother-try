@@ -118,3 +118,13 @@ management:
   endpoint:
     health:
       show-details: always
+# 构建执行（B8）：由独立 BuildWorker 进程执行，超时后强杀整个进程树
+build:
+  install-timeout-seconds: ${BUILD_INSTALL_TIMEOUT_SECONDS:300}
+  build-timeout-seconds: ${BUILD_BUILD_TIMEOUT_SECONDS:180}
+  worker-heap-mb: ${BUILD_WORKER_HEAP_MB:512}
+  node-heap-mb: ${BUILD_NODE_HEAP_MB:1024}
+  max-concurrent: ${BUILD_MAX_CONCURRENT:2}
+# 部署（B8）：对外访问前缀，版本化产物由 DeploymentService 维护
+code:
+  deploy-host: ${CODE_DEPLOY_HOST:http://localhost:8123/api}

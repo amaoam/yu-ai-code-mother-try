@@ -1,28 +1,23 @@
 /**
  * 环境变量配置
  */
-import { CodeGenTypeEnum } from '@/utils/codeGenTypes.ts'
-
-// 应用部署域名
-export const DEPLOY_DOMAIN = import.meta.env.VITE_DEPLOY_DOMAIN || 'http://localhost'
 
 // API 基础地址
 export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8123/api'
 
-// 静态资源地址
+// 静态资源网关地址（线上版本：/static/{deployKey}/**）
 export const STATIC_BASE_URL = `${API_BASE_URL}/static`
 
-// 获取部署应用的完整URL
+// 应用部署网关地址（默认与后端 /static 网关同源）
+export const DEPLOY_DOMAIN = import.meta.env.VITE_DEPLOY_DOMAIN || STATIC_BASE_URL
+
+// 获取部署应用的完整URL（尾部带斜杠，保证页面内相对资源路径正确）
 export const getDeployUrl = (deployKey: string) => {
-  return `${DEPLOY_DOMAIN}/${deployKey}`
+  const base = DEPLOY_DOMAIN.replace(/\/+$/, '')
+  return `${base}/${deployKey}/`
 }
 
-// 获取静态资源预览URL
+// 获取生成期预览URL（后端 /static/preview/{codeGenType}_{appId}/**，Vue 读取最近一次成功构建的 dist）
 export const getStaticPreviewUrl = (codeGenType: string, appId: string) => {
-  const baseUrl = `${STATIC_BASE_URL}/${codeGenType}_${appId}/`
-  // 如果是 Vue 项目，浏览地址需要添加 dist 后缀
-  if (codeGenType === CodeGenTypeEnum.VUE_PROJECT) {
-    return `${baseUrl}dist/index.html`
-  }
-  return baseUrl
+  return `${STATIC_BASE_URL}/preview/${codeGenType}_${appId}/`
 }

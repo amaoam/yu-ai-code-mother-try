@@ -2,7 +2,6 @@ package com.zmt.codemother.service.impl;
 
 import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.collection.CollUtil;
-import cn.hutool.core.io.FileUtil;
 import cn.hutool.core.util.RandomUtil;
 import cn.hutool.core.util.StrUtil;
 import com.mybatisflex.core.query.QueryWrapper;
@@ -17,9 +16,14 @@ import com.zmt.codemother.agent.run.RunHandle;
 import com.zmt.codemother.agent.run.RunStatus;
 import com.zmt.codemother.agent.PromptSafetyChecker;
 import com.zmt.codemother.ai.AiCodeGenTypeRoutingService;
-import com.zmt.codemother.constant.AppConstant;
 import com.zmt.codemother.core.AiCodeGeneratorFacade;
-import com.zmt.codemother.core.builder.VueProjectBuilder;
+import com.zmt.codemother.core.build.BuildResult;
+import com.zmt.codemother.core.build.BuildRunner;
+import com.zmt.codemother.core.delivery.ArtifactManifest;
+import com.zmt.codemother.core.delivery.ArtifactStore;
+import com.zmt.codemother.core.delivery.DeploymentService;
+import com.zmt.codemother.core.delivery.DeploymentVersion;
+import com.zmt.codemother.workspace.WorkspaceRoot;
 import com.zmt.codemother.core.handler.StreamHandlerExecutor;
 import com.zmt.codemother.exception.BusinessException;
 import com.zmt.codemother.exception.ErrorCode;
@@ -46,7 +50,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Flux;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.io.Serializable;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -64,7 +69,7 @@ import java.util.stream.Collectors;
 @Slf4j
 public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppService {
 
-    @Value("${code.deploy-host:http://localhost}")
+    @Value("${code.deploy-host:http://localhost:8123/api}")
     private String deployHost;
 
     @Resource
@@ -80,7 +85,16 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
     private StreamHandlerExecutor streamHandlerExecutor;
 
     @Resource
-    private VueProjectBuilder vueProjectBuilder;
+    private BuildRunner buildRunner;
+
+    @Resource
+    private ArtifactStore artifactStore;
+
+    @Resource
+    private DeploymentService deploymentService;
+
+    @Resource
+    private WorkspaceRoot workspaceRoot;
 
     @Resource
     private ScreenshotService screenshotService;
@@ -227,56 +241,60 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
         // 1. 参数校验
         ThrowUtils.throwIf(appId == null || appId <= 0, ErrorCode.PARAMS_ERROR, "应用 ID 错误");
         ThrowUtils.throwIf(loginUser == null, ErrorCode.NOT_LOGIN_ERROR, "用户未登录");
-        // 2. 查询应用信息
+        // 2. 查询应用信息与权限校验（仅本人可以部署自己的应用）
         App app = this.getById(appId);
         ThrowUtils.throwIf(app == null, ErrorCode.NOT_FOUND_ERROR, "应用不存在");
-        // 3. 权限校验，仅本人可以部署自己的应用
         if (!app.getUserId().equals(loginUser.getId())) {
             throw new BusinessException(ErrorCode.NO_AUTH_ERROR, "无权限部署该应用");
         }
-        // 4. 检查是否已有 deployKey
+        // 3. 没有 deployKey 时生成 6 位部署标识（字母 + 数字）
         String deployKey = app.getDeployKey();
-        // 如果没有，则生成 6 位 deployKey（字母 + 数字）
         if (StrUtil.isBlank(deployKey)) {
             deployKey = RandomUtil.randomString(6);
         }
-        // 5. 获取代码生成类型，获取原始代码生成路径（应用访问目录）
-        String codeGenType = app.getCodeGenType();
-        String sourceDirName = codeGenType + "_" + appId;
-        String sourceDirPath = AppConstant.CODE_OUTPUT_ROOT_DIR + File.separator + sourceDirName;
-        // 6. 检查路径是否存在
-        File sourceDir = new File(sourceDirPath);
-        if (!sourceDir.exists() || !sourceDir.isDirectory()) {
-            throw new BusinessException(ErrorCode.SYSTEM_ERROR, "应用代码路径不存在，请先生成应用");
+        // 4. 生成不可变产物：Vue 项目走独立构建进程，其余类型直接打包源码目录
+        CodeGenTypeEnum codeGenTypeEnum = CodeGenTypeEnum.getEnumByValue(app.getCodeGenType());
+        if (codeGenTypeEnum == null) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "不支持的代码生成类型: " + app.getCodeGenType());
         }
-        // 7. Vue 项目特殊处理：执行构建
-        CodeGenTypeEnum codeGenTypeEnum = CodeGenTypeEnum.getEnumByValue(codeGenType);
+        ArtifactManifest artifact;
         if (codeGenTypeEnum == CodeGenTypeEnum.VUE_PROJECT) {
-            // Vue 项目需要构建
-            boolean buildSuccess = vueProjectBuilder.buildProject(sourceDirPath);
-            ThrowUtils.throwIf(!buildSuccess, ErrorCode.SYSTEM_ERROR, "Vue 项目构建失败，请重试");
-            // 检查 dist 目录是否存在
-            File distDir = new File(sourceDirPath, "dist");
-            ThrowUtils.throwIf(!distDir.exists(), ErrorCode.SYSTEM_ERROR, "Vue 项目构建完成但未生成 dist 目录");
-            // 构建完成后，需要将构建后的文件复制到部署目录
-            sourceDir = distDir;
+            Path sourceDir = workspaceRoot.vueProjectDir(appId);
+            if (!Files.isDirectory(sourceDir)) {
+                throw new BusinessException(ErrorCode.SYSTEM_ERROR, "应用代码路径不存在，请先生成应用");
+            }
+            BuildResult buildResult = buildRunner.build(appId, sourceDir);
+            if (!buildResult.success()) {
+                // 构建失败不产生产物、不移动 current 指针，线上版本保持不变
+                throw new BusinessException(ErrorCode.SYSTEM_ERROR,
+                        "Vue 项目构建失败：" + buildResult.getReason() + "（buildId=" + buildResult.getBuildId() + "）");
+            }
+            artifact = artifactStore.store(appId, buildResult);
+        } else {
+            Path sourceDir = workspaceRoot.appProjectDir(appId, app.getCodeGenType());
+            if (!Files.isDirectory(sourceDir)) {
+                throw new BusinessException(ErrorCode.SYSTEM_ERROR, "应用代码路径不存在，请先生成应用");
+            }
+            artifact = artifactStore.storeDirectory(appId, sourceDir, null);
         }
-        // 8. 复制文件到部署目录
-        String deployDirPath = AppConstant.CODE_DEPLOY_ROOT_DIR + File.separator + deployKey;
-        try {
-            FileUtil.copyContent(sourceDir, new File(deployDirPath), true);
-        } catch (Exception e) {
-            throw new BusinessException(ErrorCode.SYSTEM_ERROR, "应用部署失败：" + e.getMessage());
-        }
-        // 9. 更新数据库
+        // 5. 版本化发布：写入新版本目录后原子切换 current 指针
+        DeploymentVersion deployment = deploymentService.deploy(appId, artifact.getArtifactId(), deployKey);
+        // 6. 更新数据库部署信息
         App updateApp = new App();
         updateApp.setId(appId);
         updateApp.setDeployKey(deployKey);
         updateApp.setDeployedTime(LocalDateTime.now());
         boolean updateResult = this.updateById(updateApp);
         ThrowUtils.throwIf(!updateResult, ErrorCode.OPERATION_ERROR, "更新应用部署信息失败");
-        // 10. 构建应用访问 URL
-        String appDeployUrl = String.format("%s/%s/", deployHost, deployKey);        // 11. 异步生成截图并且更新应用封面
+        // 7. 构建应用访问 URL（静态资源按 deployKey 解析 current 版本）
+        String base = deployHost == null ? "" : deployHost.trim();
+        while (base.endsWith("/")) {
+            base = base.substring(0, base.length() - 1);
+        }
+        String appDeployUrl = base + "/static/" + deployKey + "/";
+        log.info("应用部署成功 appId={} version={} artifactId={} revisionHash={} deployKey={} url={}",
+                appId, deployment.getVersion(), artifact.getArtifactId(), artifact.getRevisionHash(), deployKey, appDeployUrl);
+        // 8. 异步生成截图并且更新应用封面
         generateAppScreenshotAsync(appId, appDeployUrl);
         return appDeployUrl;
     }

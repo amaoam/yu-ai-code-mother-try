@@ -74,6 +74,13 @@ knife4j:
     enable: true
     username: root
     password: 123456
-# 部署路径
+# 部署访问前缀（B8：静态资源由 DeploymentService 的版本化产物提供）
 code:
-  deploy-host: http://<Your IP>/dist
+  deploy-host: http://<Your IP>:8123/api
+# 构建执行（B8，可按机器资源调整）
+build:
+  install-timeout-seconds: 300
+  build-timeout-seconds: 180
+  worker-heap-mb: 512
+  node-heap-mb: 1024
+  max-concurrent: 2

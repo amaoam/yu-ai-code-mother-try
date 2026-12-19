@@ -14,6 +14,8 @@ import com.zmt.codemother.common.BaseResponse;
 import com.zmt.codemother.common.DeleteRequest;
 import com.zmt.codemother.common.ResultUtils;
 import com.zmt.codemother.constant.AppConstant;
+import com.zmt.codemother.core.delivery.DeploymentService;
+import com.zmt.codemother.core.delivery.DeploymentVersion;
 import com.zmt.codemother.constant.UserConstant;
 import com.zmt.codemother.exception.BusinessException;
 import com.zmt.codemother.exception.ErrorCode;
@@ -21,6 +23,7 @@ import com.zmt.codemother.exception.ThrowUtils;
 import com.zmt.codemother.model.dto.app.*;
 import com.zmt.codemother.model.entity.User;
 import com.zmt.codemother.model.vo.AppVO;
+import com.zmt.codemother.model.vo.DeployVersionsVO;
 import com.zmt.codemother.ratelimter.annotation.RateLimit;
 import com.zmt.codemother.ratelimter.enums.RateLimitType;
 import com.zmt.codemother.service.ProjectDownloadService;
@@ -36,7 +39,6 @@ import com.zmt.codemother.model.entity.App;
 import com.zmt.codemother.service.AppService;
 import reactor.core.publisher.Flux;
 
-import java.io.File;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -57,6 +59,9 @@ public class AppController {
 
     @Resource
     private ProjectDownloadService projectDownloadService;
+
+    @Resource
+    private DeploymentService deploymentService;
 
     @Resource
     private AgentRunRegistry agentRunRegistry;
@@ -191,28 +196,60 @@ public class AppController {
     public void downloadAppCode(@PathVariable Long appId,
                                 HttpServletRequest request,
                                 HttpServletResponse response) {
-        // 1. 基础校验
-        ThrowUtils.throwIf(appId == null || appId <= 0, ErrorCode.PARAMS_ERROR, "应用ID无效");
-        // 2. 查询应用信息
+        // 权限校验：只有应用创建者可以下载
+        requireOwnedApp(appId, request);
+        // 下载当前线上部署版本对应的不可变产物（与线上同 hash），未部署时提示先部署
+        projectDownloadService.downloadDeployedArtifactZip(appId, String.valueOf(appId), response);
+    }
+
+    /**
+     * 查询应用部署版本列表
+     *
+     * @param appId   应用 ID
+     * @param request 请求
+     * @return 当前版本号与历史版本列表
+     */
+    @GetMapping("/deploy/versions")
+    public BaseResponse<DeployVersionsVO> listDeployVersions(@RequestParam Long appId, HttpServletRequest request) {
+        requireOwnedApp(appId, request);
+        DeploymentVersion current = deploymentService.current(appId);
+        DeployVersionsVO vo = DeployVersionsVO.builder()
+                .currentVersion(current == null ? null : current.getVersion())
+                .versions(deploymentService.versions(appId))
+                .build();
+        return ResultUtils.success(vo);
+    }
+
+    /**
+     * 回滚应用到指定历史版本（只切换 current 指针，不删除任何产物）
+     *
+     * @param appRollbackRequest 回滚请求
+     * @param request            请求
+     * @return 回滚后的当前版本信息
+     */
+    @PostMapping("/deploy/rollback")
+    public BaseResponse<DeploymentVersion> rollbackDeploy(@RequestBody AppRollbackRequest appRollbackRequest,
+                                                           HttpServletRequest request) {
+        ThrowUtils.throwIf(appRollbackRequest == null, ErrorCode.PARAMS_ERROR);
+        ThrowUtils.throwIf(StrUtil.isBlank(appRollbackRequest.getVersion()), ErrorCode.PARAMS_ERROR, "目标版本不能为空");
+        Long appId = appRollbackRequest.getAppId();
+        requireOwnedApp(appId, request);
+        DeploymentVersion target = deploymentService.rollback(appId, appRollbackRequest.getVersion());
+        return ResultUtils.success(target);
+    }
+
+    /**
+     * 校验应用存在且属于当前登录用户
+     */
+    private App requireOwnedApp(Long appId, HttpServletRequest request) {
+        ThrowUtils.throwIf(appId == null || appId <= 0, ErrorCode.PARAMS_ERROR, "应用 ID 不能为空");
         App app = appService.getById(appId);
         ThrowUtils.throwIf(app == null, ErrorCode.NOT_FOUND_ERROR, "应用不存在");
-        // 3. 权限校验：只有应用创建者可以下载代码
         User loginUser = userService.getLoginUser(request);
         if (!app.getUserId().equals(loginUser.getId())) {
-            throw new BusinessException(ErrorCode.NO_AUTH_ERROR, "无权限下载该应用代码");
+            throw new BusinessException(ErrorCode.NO_AUTH_ERROR, "无权限操作该应用");
         }
-        // 4. 构建应用代码目录路径（生成目录，非部署目录）
-        String codeGenType = app.getCodeGenType();
-        String sourceDirName = codeGenType + "_" + appId;
-        String sourceDirPath = AppConstant.CODE_OUTPUT_ROOT_DIR + File.separator + sourceDirName;
-        // 5. 检查代码目录是否存在
-        File sourceDir = new File(sourceDirPath);
-        ThrowUtils.throwIf(!sourceDir.exists() || !sourceDir.isDirectory(),
-                ErrorCode.NOT_FOUND_ERROR, "应用代码不存在，请先生成代码");
-        // 6. 生成下载文件名（不建议添加中文内容）
-        String downloadFileName = String.valueOf(appId);
-        // 7. 调用通用下载服务
-        projectDownloadService.downloadProjectAsZip(sourceDirPath, downloadFileName, response);
+        return app;
     }
 
     /**

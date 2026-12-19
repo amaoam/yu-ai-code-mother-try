@@ -12,7 +12,8 @@ import com.zmt.codemother.agent.run.RunRuntime;
 import com.zmt.codemother.ai.model.message.AiResponseMessage;
 import com.zmt.codemother.ai.model.message.ToolExecutedMessage;
 import com.zmt.codemother.ai.model.message.ToolRequestMessage;
-import com.zmt.codemother.core.builder.VueProjectBuilder;
+import com.zmt.codemother.core.build.BuildResult;
+import com.zmt.codemother.core.build.BuildRunner;
 import com.zmt.codemother.core.parser.CodeParserExecutor;
 import com.zmt.codemother.core.saver.CodeFileSaverExecutor;
 import com.zmt.codemother.exception.BusinessException;
@@ -59,7 +60,7 @@ public class AiCodeGeneratorFacade {
     private PromptSafetyChecker promptSafetyChecker;
 
     @Resource
-    private VueProjectBuilder vueProjectBuilder;
+    private BuildRunner buildRunner;
 
     @Resource
     private WorkspaceRoot workspaceRoot;
@@ -220,12 +221,19 @@ public class AiCodeGeneratorFacade {
     }
 
     /**
-     * 同步构建 Vue 项目，确保预览时产物已就绪
+     * 同步构建 Vue 项目：在独立构建进程中执行 npm install && npm run build，
+     * 产物写入 builds/<appId>/<buildId>/dist，预览路由读取最近一次成功的构建产物。
      */
     private void buildVueProject(Long appId) {
         try {
-            String projectPath = workspaceRoot.vueProjectDir(appId).toString();
-            vueProjectBuilder.buildProject(projectPath);
+            BuildResult result = buildRunner.build(appId, workspaceRoot.vueProjectDir(appId));
+            if (result.success()) {
+                log.info("Vue 项目构建完成 appId={} buildId={} revisionHash={}",
+                        appId, result.getBuildId(), result.getRevisionHash());
+            } else {
+                log.warn("Vue 项目构建失败 appId={} buildId={} reason={}",
+                        appId, result.getBuildId(), result.getReason());
+            }
         } catch (Exception e) {
             log.error("Vue 项目构建失败: {}", e.getMessage(), e);
         }

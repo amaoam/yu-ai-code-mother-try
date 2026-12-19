@@ -1,6 +1,11 @@
 package com.zmt.codemother.controller;
 
-import com.zmt.codemother.constant.AppConstant;
+import com.zmt.codemother.core.build.BuildResult;
+import com.zmt.codemother.core.build.BuildRunner;
+import com.zmt.codemother.core.delivery.DeploymentService;
+import com.zmt.codemother.core.delivery.DeploymentVersion;
+import com.zmt.codemother.model.enums.CodeGenTypeEnum;
+import com.zmt.codemother.workspace.WorkspaceRoot;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
@@ -12,67 +17,215 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.HandlerMapping;
+import org.springframework.web.util.UriUtils;
 
-import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.Locale;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
- * 静态资源访问
+ * 静态资源网关：
+ * <ul>
+ *   <li>{@code /static/{deployKey}/**}：线上部署版本，按 deployKey → appId → current 指针解析目录；</li>
+ *   <li>{@code /static/preview/{codeGenType}_{appId}/**}：生成期预览，Vue 读取最近一次成功构建的 dist。</li>
+ * </ul>
+ * 所有请求都经过 WorkspaceRoot 的路径越界校验、扩展名白名单与真实路径（符号链接）校验。
  */
 @RestController
 @RequestMapping("/static")
 public class StaticResourceController {
 
-    // 应用生成根目录（用于浏览）
-    private static final String PREVIEW_ROOT_DIR = AppConstant.CODE_OUTPUT_ROOT_DIR;
+    /** 允许对外提供的静态资源扩展名白名单（小写） */
+    private static final Set<String> ALLOWED_EXTENSIONS = Set.of(
+            "html", "htm", "css", "js", "mjs", "cjs", "json", "map", "svg",
+            "png", "jpg", "jpeg", "gif", "webp", "ico",
+            "woff", "woff2", "ttf", "otf", "eot",
+            "txt", "xml", "wasm", "mp3", "mp4", "webm"
+    );
 
-    /**
-     * 提供静态资源访问，支持目录重定向
-     * 访问格式：http://localhost:8123/api/static/{deployKey}[/{fileName}]
-     */
-    @GetMapping("/{deployKey}/**")
-    public ResponseEntity<Resource> serveStaticResource(
-            @PathVariable String deployKey,
-            HttpServletRequest request) {
-        try {
-            // 获取资源路径
-            String resourcePath = (String) request.getAttribute(HandlerMapping.PATH_WITHIN_HANDLER_MAPPING_ATTRIBUTE);
-            resourcePath = resourcePath.substring(("/static/" + deployKey).length());
-            // 如果是目录访问（不带斜杠），重定向到带斜杠的URL
-            if (resourcePath.isEmpty()) {
-                HttpHeaders headers = new HttpHeaders();
-                headers.add("Location", request.getRequestURI() + "/");
-                return new ResponseEntity<>(headers, HttpStatus.MOVED_PERMANENTLY);
-            }
-            // 默认返回 index.html
-            if (resourcePath.equals("/")) {
-                resourcePath = "/index.html";
-            }
-            // 构建文件路径
-            String filePath = PREVIEW_ROOT_DIR + "/" + deployKey + resourcePath;
-            File file = new File(filePath);
-            // 检查文件是否存在
-            if (!file.exists()) {
-                return ResponseEntity.notFound().build();
-            }
-            // 返回文件资源
-            Resource resource = new FileSystemResource(file);
-            return ResponseEntity.ok()
-                    .header("Content-Type", getContentTypeWithCharset(filePath))
-                    .body(resource);
-        } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
-        }
+    /** 预览 projectKey 格式：{codeGenType}_{appId} */
+    private static final Pattern PREVIEW_KEY_PATTERN = Pattern.compile("^([a-z0-9_]+)_(\\d+)$");
+
+    private final DeploymentService deploymentService;
+
+    private final WorkspaceRoot workspaceRoot;
+
+    private final BuildRunner buildRunner;
+
+    public StaticResourceController(DeploymentService deploymentService, WorkspaceRoot workspaceRoot, BuildRunner buildRunner) {
+        this.deploymentService = deploymentService;
+        this.workspaceRoot = workspaceRoot;
+        this.buildRunner = buildRunner;
     }
 
     /**
-     * 根据文件扩展名返回带字符编码的 Content-Type
+     * 生成期预览：读取源码目录（HTML / MULTI_FILE）或最近一次成功构建的 dist（Vue）。
      */
-    private String getContentTypeWithCharset(String filePath) {
-        if (filePath.endsWith(".html")) return "text/html; charset=UTF-8";
-        if (filePath.endsWith(".css")) return "text/css; charset=UTF-8";
-        if (filePath.endsWith(".js")) return "application/javascript; charset=UTF-8";
-        if (filePath.endsWith(".png")) return "image/png";
-        if (filePath.endsWith(".jpg")) return "image/jpeg";
-        return "application/octet-stream";
+    @GetMapping("/preview/{projectKey}/**")
+    public ResponseEntity<Resource> servePreview(@PathVariable String projectKey, HttpServletRequest request) {
+        return serve(projectKey, request, true);
+    }
+
+    /**
+     * 线上部署版本访问入口。
+     */
+    @GetMapping("/{deployKey}/**")
+    public ResponseEntity<Resource> serveDeployed(@PathVariable String deployKey, HttpServletRequest request) {
+        return serve(deployKey, request, false);
+    }
+
+    private ResponseEntity<Resource> serve(String key, HttpServletRequest request, boolean preview) {
+        String mapping = (String) request.getAttribute(HandlerMapping.PATH_WITHIN_HANDLER_MAPPING_ATTRIBUTE);
+        String prefix = preview ? "/static/preview/" + key : "/static/" + key;
+        if (mapping == null || !mapping.startsWith(prefix)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
+        String rawPath = mapping.substring(prefix.length());
+        // 访问目录未带斜杠时重定向补斜杠，保证相对资源路径正确
+        if (rawPath.isEmpty()) {
+            String query = request.getQueryString();
+            String location = request.getRequestURI() + "/" + (query == null ? "" : "?" + query);
+            return ResponseEntity.status(HttpStatus.MOVED_PERMANENTLY).header(HttpHeaders.LOCATION, location).build();
+        }
+        String decodedPath;
+        try {
+            decodedPath = UriUtils.decode(rawPath, StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
+        // 明确拒绝反斜杠、NUL 与任何 .. 路径段（在归一化之前检查，避免绕过）
+        if (decodedPath.indexOf('\\') >= 0 || decodedPath.indexOf('\0') >= 0) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
+        for (String segment : decodedPath.split("/")) {
+            if ("..".equals(segment)) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+            }
+        }
+        if ("/".equals(decodedPath)) {
+            decodedPath = "/index.html";
+        }
+        String relativePath = decodedPath.startsWith("/") ? decodedPath.substring(1) : decodedPath;
+        if (relativePath.isEmpty()) {
+            relativePath = "index.html";
+        }
+        // 扩展名白名单
+        String extension = extensionOf(relativePath);
+        if (!ALLOWED_EXTENSIONS.contains(extension)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
+        // 解析资源根目录
+        Path root = preview ? resolvePreviewRoot(key) : resolveDeployedRoot(key);
+        if (root == null || !Files.isDirectory(root)) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
+        }
+        // 统一路径越界校验（WorkspaceRoot：绝对路径 / .. / 子代理范围）
+        Path file;
+        try {
+            file = workspaceRoot.resolveInsideProject(root, relativePath);
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
+        if (!Files.isRegularFile(file)) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
+        }
+        // 符号链接校验：真实路径必须仍位于资源根目录内
+        try {
+            Path realRoot = root.toRealPath();
+            Path realFile = file.toRealPath();
+            if (!realFile.startsWith(realRoot)) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+            }
+        } catch (IOException e) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
+        }
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_TYPE, contentType(extension))
+                .body(new FileSystemResource(file));
+    }
+
+    /**
+     * 线上部署：deployKey → appId → current 版本产物目录
+     */
+    private Path resolveDeployedRoot(String deployKey) {
+        Long appId = deploymentService.resolveAppIdByKey(deployKey);
+        if (appId == null) {
+            return null;
+        }
+        DeploymentVersion current = deploymentService.current(appId);
+        if (current == null) {
+            return null;
+        }
+        return deploymentService.filesDir(appId, current.getVersion());
+    }
+
+    /**
+     * 生成期预览：Vue 读取最近一次构建记录里的 dist（最近一次失败时返回 404），其余类型读取源码目录
+     */
+    private Path resolvePreviewRoot(String projectKey) {
+        Matcher matcher = PREVIEW_KEY_PATTERN.matcher(projectKey);
+        if (!matcher.matches()) {
+            return null;
+        }
+        String codeGenType = matcher.group(1);
+        long appId;
+        try {
+            appId = Long.parseLong(matcher.group(2));
+        } catch (NumberFormatException e) {
+            return null;
+        }
+        if (CodeGenTypeEnum.getEnumByValue(codeGenType) == null) {
+            return null;
+        }
+        if (CodeGenTypeEnum.VUE_PROJECT.getValue().equals(codeGenType)) {
+            BuildResult lastBuild = buildRunner.lastBuild(appId);
+            if (lastBuild == null || !lastBuild.success() || lastBuild.getDistDir() == null) {
+                return null;
+            }
+            return Paths.get(lastBuild.getDistDir());
+        }
+        return workspaceRoot.appProjectDir(appId, codeGenType);
+    }
+
+    private static String extensionOf(String path) {
+        int slash = path.lastIndexOf('/');
+        int dot = path.lastIndexOf('.');
+        if (dot <= slash + 1 || dot == path.length() - 1) {
+            return "";
+        }
+        return path.substring(dot + 1).toLowerCase(Locale.ROOT);
+    }
+
+    private static String contentType(String extension) {
+        return switch (extension) {
+            case "html", "htm" -> "text/html; charset=UTF-8";
+            case "css" -> "text/css; charset=UTF-8";
+            case "js", "mjs", "cjs" -> "application/javascript; charset=UTF-8";
+            case "json", "map" -> "application/json; charset=UTF-8";
+            case "svg" -> "image/svg+xml";
+            case "png" -> "image/png";
+            case "jpg", "jpeg" -> "image/jpeg";
+            case "gif" -> "image/gif";
+            case "webp" -> "image/webp";
+            case "ico" -> "image/x-icon";
+            case "woff" -> "font/woff";
+            case "woff2" -> "font/woff2";
+            case "ttf" -> "font/ttf";
+            case "otf" -> "font/otf";
+            case "eot" -> "application/vnd.ms-fontobject";
+            case "txt" -> "text/plain; charset=UTF-8";
+            case "xml" -> "application/xml; charset=UTF-8";
+            case "wasm" -> "application/wasm";
+            case "mp3" -> "audio/mpeg";
+            case "mp4" -> "video/mp4";
+            case "webm" -> "video/webm";
+            default -> "application/octet-stream";
+        };
     }
 }

@@ -70,6 +70,14 @@ public class WorkspaceRoot {
      */
     private static final String USERS_DIR = "users";
 
+    private static final String VUE_PROJECT_TYPE = "vue_project";
+    private static final String BUILDS_DIR = "builds";
+    private static final String ARTIFACTS_DIR = "artifacts";
+    private static final String DEPLOYMENTS_DIR = "deployments";
+    private static final String BY_KEY_DIR = "by-key";
+    private static final String ARCHIVES_DIR = "archives";
+    private static final String CURRENT_FILE = "current";
+
     public WorkspaceRoot() {
         this(Paths.get(AppConstant.CODE_OUTPUT_ROOT_DIR), Paths.get(AppConstant.CODE_OUTPUT_ROOT_DIR).getParent());
     }
@@ -88,10 +96,93 @@ public class WorkspaceRoot {
     }
 
     /**
-     * Vue 项目目录（当前形态，工具唯一可写目录）
+     * 按代码生成类型定位应用源码目录：{@code <projectBase>/<codeGenType>_<appId>}。
+     * 目录命名与 CodeFileSaverTemplate 保持一致，HTML / MULTI_FILE / VUE_PROJECT 都由此统一管理。
+     */
+    public Path appProjectDir(long appId, String codeGenType) {
+        if (codeGenType == null || !codeGenType.matches("[a-z0-9_]+")) {
+            throw new IllegalArgumentException("非法的代码生成类型: " + codeGenType);
+        }
+        return projectBase.resolve(codeGenType + "_" + appId);
+    }
+
+    /**
+     * Vue 项目目录（工具唯一可写目录）
      */
     public Path vueProjectDir(long appId) {
-        return projectBase.resolve(VUE_PROJECT_PREFIX + appId);
+        return appProjectDir(appId, VUE_PROJECT_TYPE);
+    }
+
+    /**
+     * 应用构建记录目录：<internalBase>/builds/<appId>
+     */
+    public Path buildsAppDir(long appId) {
+        return internalBase.resolve(BUILDS_DIR).resolve(String.valueOf(appId));
+    }
+
+    /**
+     * 单次构建目录：<internalBase>/builds/<appId>/<buildId>
+     */
+    public Path buildDir(long appId, String buildId) {
+        return buildsAppDir(appId).resolve(buildId);
+    }
+
+    /**
+     * 应用产物目录集合：<internalBase>/artifacts/<appId>
+     */
+    public Path artifactsAppDir(long appId) {
+        return internalBase.resolve(ARTIFACTS_DIR).resolve(String.valueOf(appId));
+    }
+
+    /**
+     * 不可变产物目录：<internalBase>/artifacts/<appId>/<artifactId>
+     */
+    public Path artifactDir(long appId, String artifactId) {
+        if (artifactId == null || !artifactId.matches("art_[0-9a-f]{24}")) {
+            throw new IllegalArgumentException("非法的产物 ID: " + artifactId);
+        }
+        return artifactsAppDir(appId).resolve(artifactId);
+    }
+
+    /**
+     * 应用发布目录集合：<internalBase>/deployments/<appId>
+     */
+    public Path deploymentsAppDir(long appId) {
+        return internalBase.resolve(DEPLOYMENTS_DIR).resolve(String.valueOf(appId));
+    }
+
+    /**
+     * 单个发布版本目录：<internalBase>/deployments/<appId>/<version>
+     */
+    public Path deploymentDir(long appId, String version) {
+        if (version == null || !version.matches("v[0-9A-Za-z._-]+")) {
+            throw new IllegalArgumentException("非法的发布版本号: " + version);
+        }
+        return deploymentsAppDir(appId).resolve(version);
+    }
+
+    /**
+     * current 指针文件：指向当前生效的版本号
+     */
+    public Path currentPointer(long appId) {
+        return deploymentsAppDir(appId).resolve(CURRENT_FILE);
+    }
+
+    /**
+     * deployKey -> appId 索引文件：<internalBase>/deployments/by-key/<deployKey>
+     */
+    public Path deployKeyIndexFile(String deployKey) {
+        if (deployKey == null || !deployKey.matches("[A-Za-z0-9]+")) {
+            throw new IllegalArgumentException("非法的部署标识: " + deployKey);
+        }
+        return internalBase.resolve(DEPLOYMENTS_DIR).resolve(BY_KEY_DIR).resolve(deployKey);
+    }
+
+    /**
+     * 临时压缩包目录：<internalBase>/archives/<appId>
+     */
+    public Path archivesAppDir(long appId) {
+        return internalBase.resolve(ARCHIVES_DIR).resolve(String.valueOf(appId));
     }
 
     /**

@@ -16,17 +16,12 @@ public interface AppConstant {
     Integer DEFAULT_APP_PRIORITY = 0;
 
     /**
-     * 应用生成目录
+     * 运行时数据根目录（项目源码、内部记录、构建/产物/发布均位于其下，由 WorkspaceRoot 统一管理）
      */
-    String CODE_OUTPUT_ROOT_DIR = System.getProperty("user.dir") + "/tmp/code_output";
+    String CODE_DATA_ROOT_DIR = System.getProperty("user.dir") + "/tmp";
 
     /**
-     * 应用部署目录
+     * 应用源码输出目录：<CODE_DATA_ROOT_DIR>/code_output
      */
-    String CODE_DEPLOY_ROOT_DIR = System.getProperty("user.dir") + "/tmp/code_deploy";
-
-    /**
-     * 应用部署域名
-     */
-    String CODE_DEPLOY_HOST = "http://localhost";
+    String CODE_OUTPUT_ROOT_DIR = CODE_DATA_ROOT_DIR + "/code_output";
 }
